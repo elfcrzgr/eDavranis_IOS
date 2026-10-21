@@ -1,0 +1,55 @@
+PODS:
+  - ChartboostSDK (9.14.0)
+  - IronSourceAdQualitySDK (9.9.0)
+  - IronSourceChartboostAdapter (5.7.0.0):
+    - ChartboostSDK (= 9.14.0)
+    - IronSourceSDK/Ads (~> 9.0)
+  - IronSourceSDK (9.6.0.0):
+    - IronSourceSDK/AdQuality (= 9.6.0.0)
+    - IronSourceSDK/Ads (= 9.6.0.0)
+  - IronSourceSDK/AdQuality (9.6.0.0):
+    - IronSourceAdQualitySDK (~> 9)
+  - IronSourceSDK/Ads (9.6.0.0)
+  - IronSourceUnityAdsAdapter (5.11.0.0):
+    - IronSourceSDK/Ads (~> 9.0)
+    - UnityAds (= 4.20.0)
+  - StartAppSDK (4.14.0)
+  - startio-ironsource-mediation (1.3.0):
+    - IronSourceSDK (~> 9.5)
+    - StartAppSDK (~> 4.14)
+  - UnityAds (4.20.0):
+    - IronSourceAdQualitySDK (< 10.0.0)
+    - UnityCoherenceLib (= 0.1.0)
+  - UnityCoherenceLib (0.1.0)
+
+DEPENDENCIES:
+  - IronSourceChartboostAdapter
+  - IronSourceUnityAdsAdapter
+  - startio-ironsource-mediation
+
+SPEC REPOS:
+  trunk:
+    - ChartboostSDK
+    - IronSourceAdQualitySDK
+    - IronSourceChartboostAdapter
+    - IronSourceSDK
+    - IronSourceUnityAdsAdapter
+    - StartAppSDK
+    - startio-ironsource-mediation
+    - UnityAds
+    - UnityCoherenceLib
+
+SPEC CHECKSUMS:
+  ChartboostSDK: c3467cf8559d6f203ae50de6b507fc48bcaeefc4
+  IronSourceAdQualitySDK: 8797f78661d72fc2bef00e8c1055047132dc7249
+  IronSourceChartboostAdapter: 385e0accdfe73b47a695dfbf5e1a30febea0356a
+  IronSourceSDK: fd05921e1ed23cc69e6eb21477e6b86230c98e2e
+  IronSourceUnityAdsAdapter: 8c4a310068c40301f486ee6646d8a103dfcc6a0f
+  StartAppSDK: 3b89bb3dbcce1b20edf37fab7b61fe500273f5a1
+  startio-ironsource-mediation: d0669fe4258d818d27e244428d857db9564d595f
+  UnityAds: aac7752619961224969a1bfea8b5077d2b93005f
+  UnityCoherenceLib: d9be08c5b9c2880cb220c7ecd643f97ebda422b7
+
+PODFILE CHECKSUM: 6e91a4fb7328fc6d7838044ed28c64f04ed7a84f
+
+COCOAPODS: 1.16.2
