@@ -14,6 +14,7 @@ struct Student: Identifiable, Codable {
     var name: String?
     var studentNo: String?
     var studentClass: String?
+    var bolum: String?          // <-- Firebase'den gelen bölüm alanı
     var gender: String?
     var photoUrl: String?
     
@@ -21,18 +22,28 @@ struct Student: Identifiable, Codable {
     var negativeCount: Int = 0
     var negativeReasons: [String: Int]?
     
-    // ÇÖZÜM BURADA: 'id' kelimesi CodingKeys içine geri eklendi!
     enum CodingKeys: String, CodingKey {
-        case id, name, studentNo, studentClass, gender, photoUrl
+        case id, name, studentNo, studentClass, bolum, gender, photoUrl
         case positiveCount, negativeCount, negativeReasons
     }
     
-    // Sayfalardan yeni öğrenci nesnesi üretirken kullanılan standart başlatıcı
-    init(id: String? = nil, name: String?, studentNo: String?, studentClass: String?, gender: String?, photoUrl: String?, positiveCount: Int = 0, negativeCount: Int = 0, negativeReasons: [String: Int]? = nil) {
+    init(
+        id: String? = nil,
+        name: String?,
+        studentNo: String?,
+        studentClass: String?,
+        bolum: String? = nil,
+        gender: String?,
+        photoUrl: String?,
+        positiveCount: Int = 0,
+        negativeCount: Int = 0,
+        negativeReasons: [String: Int]? = nil
+    ) {
         self.id = id
         self.name = name
         self.studentNo = studentNo
         self.studentClass = studentClass
+        self.bolum = bolum
         self.gender = gender
         self.photoUrl = photoUrl
         self.positiveCount = positiveCount

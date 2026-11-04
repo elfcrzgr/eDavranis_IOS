@@ -5,20 +5,29 @@ struct StudentRowView: View {
     
     var body: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
+                // 1. Öğrenci Adı
                 Text(student.name ?? "İsimsiz")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(Color(hex: "#202124"))
                 
-                Text("\(student.studentClass ?? "-") • No: \(student.studentNo ?? "-")")
+                // 2. Bölüm (İsmin Altında)
+                if let bolum = student.bolum, !bolum.isEmpty {
+                    Text(bolum)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.gray)
+                }
+                
+                // 3. Sınıf ve No
+                Text("\(student.studentClass ?? "-") No: \(student.studentNo ?? "-")")
                     .font(.system(size: 13))
                     .foregroundColor(.gray)
             }
             
             Spacer()
             
-            // Olumlu / Olumsuz Badge'leri
-            HStack {
+            // Olumlu / Olumsuz Rozetleri
+            HStack(spacing: 6) {
                 Text("+\(student.positiveCount)")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(Color(hex: "#1E8E3E"))
@@ -37,10 +46,10 @@ struct StudentRowView: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 16)
+        .padding(.vertical, 14)
         .background(
             // Cinsiyete göre arka plan rengi
-            (student.gender == "K" || student.gender == "k") ? Color(hex: "#FCE4EC") : Color(hex: "#E3F2FD")
+            (student.gender?.uppercased() == "K") ? Color(hex: "#FCE4EC") : Color(hex: "#E3F2FD")
         )
         .cornerRadius(16)
         .overlay(
@@ -49,6 +58,3 @@ struct StudentRowView: View {
         )
     }
 }
-
-
-

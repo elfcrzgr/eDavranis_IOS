@@ -2,11 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSUserTrackingUsageDescription</key>
-	<string>Size daha iyi bir deneyim sunabilmek ve ilgi alanınıza uygun reklamlar gösterebilmek için veri takibine izin vermeniz gerekmektedir.</string>
 	<key>SKAdNetworkItems</key>
 	<array>
-		<!-- Chartboost SKAdNetworks -->
 		<dict>
 			<key>SKAdNetworkIdentifier</key>
 			<string>f38h382jlk.skadnetwork</string>
@@ -23,12 +20,10 @@
 			<key>SKAdNetworkIdentifier</key>
 			<string>xy9t38ct57.skadnetwork</string>
 		</dict>
-		<!-- Start.io (StartApp) SKAdNetworks -->
 		<dict>
 			<key>SKAdNetworkIdentifier</key>
 			<string>578prtvx9j.skadnetwork</string>
 		</dict>
-		<!-- Mevcut Unity Ads & ironSource ID'leri -->
 		<dict>
 			<key>SKAdNetworkIdentifier</key>
 			<string>lr83yxwka7.skadnetwork</string>

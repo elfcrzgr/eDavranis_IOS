@@ -1,12 +1,13 @@
 import SwiftUI
 import FirebaseCore
+import FirebaseAuth
+import FirebaseFirestore // Firestore import edilmeli
 import IronSource
 import AppTrackingTransparency
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
-        
         FirebaseApp.configure()
         return true
     }
@@ -15,6 +16,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 @main
 struct eDavranisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @Environment(\.scenePhase) private var scenePhase // Yaşam döngüsünü dinlemek için
+    
+    // Uygulamanızın mevcut okul ID'sini nasıl tuttuğunuza göre burayı ayarlayın.
+    // Sabit ise doğrudan, UserDefaults ise oradan çekin.
+    let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? "mms"
 
     var body: some Scene {
         WindowGroup {
@@ -22,6 +28,32 @@ struct eDavranisApp: App {
                 .onAppear {
                     requestTrackingAuthorization()
                 }
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                guncelleOgretmenAktivite()
+            }
+        }
+    }
+
+    private func guncelleOgretmenAktivite() {
+        guard let email = Auth.auth().currentUser?.email?.lowercased().trimmingCharacters(in: .whitespaces) else { return }
+        
+        let defaults = UserDefaults.standard
+        let lastPing = defaults.double(forKey: "last_active_ping")
+        let now = Date().timeIntervalSince1970
+
+        if now - lastPing > 30 * 60 { // 30 dakika
+            let db = Firestore.firestore()
+            db.collection("Schools").document(schoolID)
+              .collection("Teachers").document(email)
+              .updateData([
+                  "lastActiveAt": FieldValue.serverTimestamp()
+              ]) { error in
+                  if error == nil {
+                      defaults.set(now, forKey: "last_active_ping")
+                  }
+              }
         }
     }
 

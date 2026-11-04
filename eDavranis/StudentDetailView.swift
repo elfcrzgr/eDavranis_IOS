@@ -215,12 +215,60 @@ struct BehaviorInputSheet: View {
     @State private var showingAlert = false
     @State private var alertMessage = ""
     
-    let positiveOptions = ["Derse zamanında gelme", "Aktif derse katılım", "Arkadaşları ile uyum", "Sosyal faaliyetlere katılım", "Okul kurallarına uyma", "Etkili iletişim", "Etkinliklerde görev alma"]
-    let negativeOptions = ["Kıyafet","Önlük Getirmedi", "Makyaj", "Sakal", "Takı", "Kopya Çekme", "Derse Geç Kalma", "Akran zorbalığı", "Cep telefonu kullanımı", "Dersin huzurunu bozma", "Derste uyuma", "Saygısızca tutum ve davranış"]
+    // MARK: - OLUMLU SEÇENEKLER
+        let positiveOptions = [
+            "Derse zamanında gelme",
+            "Ders araç gereçlerini eksiksiz getirme",
+            "Derse aktif katılım ve özen",
+            "Atölye / sınıf kurallarına uyma",
+            "İş sağlığı ve güvenliği kurallarına uyma",
+            "Arkadaşları ve çevreyle olumlu iletişim",
+            "Sosyal ve eğitsel faaliyetlere katılım"
+        ]
+        
+        // MARK: - TÜM OLUMSUZ SEÇENEKLER HAVUZU
+        let allNegativeOptions = [
+            "Ders araç gereci getirmeme",
+            "Önlük getirmeme",
+            "Kılık kıyafet kurallarına uymama",
+            "Derse geç kalma",
+            "İzinsiz cep telefonu kullanımı",
+            "Dersin / atölyenin huzurunu bozma",
+            "Derste uyuma / ilgisizlik",
+            "Saygısızca tutum ve davranış",
+            "Akran zorbalığı",
+            "Kopya çekme",
+            "Makyaj",
+            "Takı / Aksesuar",
+            "Sakal / Tıraşsız"
+        ]
+        
+        // MARK: - CİNSİYETE GÖRE FİLTRELENEN LİSTE
+        var filteredNegativeOptions: [String] {
+            let isFemale = student.gender?.uppercased() == "K"
+            
+            return allNegativeOptions.filter { option in
+                if isFemale {
+                    // Kız öğrencide 'Sakal' gösterilmez
+                    return option != "Sakal / Tıraşsız"
+                } else {
+                    // Erkek öğrencide 'Makyaj' ve 'Takı' gösterilmez
+                    return option != "Makyaj" && option != "Takı / Aksesuar"
+                }
+            }
+        }
     
     var currentOptions: [String] {
-        selectedCategory == "Olumlu" ? positiveOptions : (selectedCategory == "Olumsuz" ? negativeOptions : [])
+        if selectedCategory == "Olumlu" {
+            return positiveOptions
+        } else if selectedCategory == "Olumsuz" {
+            return filteredNegativeOptions
+        } else {
+            return []
+        }
     }
+    
+ 
     
     var body: some View {
         VStack(spacing: 0) {
@@ -363,7 +411,7 @@ struct BehaviorInputSheet: View {
     private func loadData() {
         if let edit = recordToEdit {
             selectedCategory = edit.category
-            let standard = positiveOptions + negativeOptions
+            let standard = positiveOptions + allNegativeOptions
             for b in edit.behaviors ?? [] {
                 if standard.contains(b) { selectedBehaviors.insert(b) }
                 else {
