@@ -306,50 +306,11 @@ final class ParentViewModel: ObservableObject {
         listener = Firestore.firestore().collection("Schools").document(schoolID)
             .collection("Parents").document(uid)
             .addSnapshotListener { [weak self] doc, _ in
-                let nos = doc?.data()?["studentNos"] as? [String] ?? []
-                self?.studentNos = nos
-                self?.watchNewBehaviors(schoolID: schoolID, studentNos: nos)
+                self?.studentNos = doc?.data()?["studentNos"] as? [String] ?? []
             }
     }
 
-    private var behaviorListeners: [ListenerRegistration] = []
-    private var knownBehaviorIds: Set<String> = []
-    private var primedStudents: Set<String> = []
-
-    private func watchNewBehaviors(schoolID: String, studentNos: [String]) {
-        behaviorListeners.forEach { $0.remove() }
-        behaviorListeners.removeAll()
-        primedStudents.removeAll()
-        knownBehaviorIds.removeAll()
-        for studentNo in studentNos {
-            let listener = Firestore.firestore().collection("Schools").document(schoolID)
-                .collection("Behaviors")
-                .whereField("studentNo", isEqualTo: studentNo)
-                .addSnapshotListener { [weak self] snap, _ in
-                    guard let self, let docs = snap?.documents else { return }
-                    let firstLoad = self.primedStudents.insert(studentNo).inserted
-                    for doc in docs {
-                        let isNew = self.knownBehaviorIds.insert(doc.documentID).inserted
-                        if firstLoad || !isNew { continue }
-                        let data = doc.data()
-                        let name = data["studentName"] as? String ?? "Öğrenciniz"
-                        let category = data["category"] as? String ?? "Davranış"
-                        let behaviors = (data["behaviors"] as? [String] ?? []).joined(separator: ", ")
-                        let teacher = data["teacherName"] as? String ?? ""
-                        var body = "\(name): \(category)"
-                        if !behaviors.isEmpty { body += " - \(behaviors)" }
-                        if !teacher.isEmpty { body += " (\(teacher))" }
-                        ParentPush.show(body: body)
-                    }
-                }
-            behaviorListeners.append(listener)
-        }
-    }
-
-    deinit {
-        listener?.remove()
-        behaviorListeners.forEach { $0.remove() }
-    }
+    deinit { listener?.remove() }
 }
 
 struct ParentView: View {
