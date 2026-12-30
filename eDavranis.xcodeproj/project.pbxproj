@@ -10,6 +10,7 @@
 		BCBC742221B9A6F0BA44B27C /* Pods_eDavranis.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3542940AA26E02F5692C1101 /* Pods_eDavranis.framework */; };
 		F8B6913F2F88D968002BA900 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = F8B6913E2F88D968002BA900 /* FirebaseAuth */; };
 		F8B691412F88D968002BA900 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = F8B691402F88D968002BA900 /* FirebaseFirestore */; };
+		A1B2C3D42F88D968002BA901 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D32F88D968002BA901 /* FirebaseMessaging */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -24,6 +25,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				eDavranis.entitlements,
 			);
 			target = F8B691242F88D776002BA900 /* eDavranis */;
 		};
@@ -47,6 +49,7 @@
 			files = (
 				F8B6913F2F88D968002BA900 /* FirebaseAuth in Frameworks */,
 				F8B691412F88D968002BA900 /* FirebaseFirestore in Frameworks */,
+				A1B2C3D42F88D968002BA901 /* FirebaseMessaging in Frameworks */,
 				BCBC742221B9A6F0BA44B27C /* Pods_eDavranis.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -114,6 +117,7 @@
 			packageProductDependencies = (
 				F8B6913E2F88D968002BA900 /* FirebaseAuth */,
 				F8B691402F88D968002BA900 /* FirebaseFirestore */,
+				A1B2C3D32F88D968002BA901 /* FirebaseMessaging */,
 			);
 			productName = eDavranis;
 			productReference = F8B691252F88D776002BA900 /* eDavranis.app */;
@@ -371,6 +375,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = eDavranis/eDavranis.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9MQ7UDX75J;
@@ -412,6 +417,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = eDavranis/eDavranis.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9MQ7UDX75J;
@@ -491,6 +497,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F8B6913D2F88D968002BA900 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseFirestore;
+		};
+		A1B2C3D32F88D968002BA901 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F8B6913D2F88D968002BA900 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

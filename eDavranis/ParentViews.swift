@@ -346,7 +346,8 @@ struct ParentView: View {
                     ChildView(studentNo: current).id(current)
                 }
             }
-            .navigationTitle("Öğrencim")
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Menu {
                     if !isDemo {
@@ -359,7 +360,10 @@ struct ParentView: View {
                 }
             }
         }
-        .onAppear { model.start() }
+        .onAppear {
+            model.start()
+            ParentPush.start()
+        }
         .alert("Davet kodu", isPresented: $askCode) {
             TextField("Kod", text: $newCode)
             Button("Ekle") {
