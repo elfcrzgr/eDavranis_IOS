@@ -6,6 +6,15 @@ import FirebaseFirestore
 import FirebaseMessaging
 
 enum ParentPush {
+    static func show(body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "E-Davranış"
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
     static func start() {
         guard UserDefaults.standard.string(forKey: "userRole") == "parent" else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
