@@ -2,6 +2,7 @@ import SwiftUI
 import FirebaseAuth
 import FirebaseFirestore
 import Combine
+import FirebaseCore
 
 // MARK: - ANA GÖRÜNÜM (DETAY SAYFASI)
 struct StudentDetailView: View {
@@ -24,8 +25,8 @@ struct StudentDetailView: View {
             // --- ANA SAYFA İÇERİĞİ ---
             VStack(spacing: 0) {
                 // --- ÜST BİLGİ KARTI ---
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 14) {
                         Button(action: {
                             withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
                                 isPhotoPopupShowing = true
@@ -37,25 +38,24 @@ struct StudentDetailView: View {
                                 } placeholder: {
                                     Image(systemName: "person.circle.fill").foregroundColor(.gray)
                                 }
-                                .frame(width: 80, height: 80)
+                                .frame(width: 72, height: 72)
                                 .clipShape(Circle())
                                 .matchedGeometryEffect(id: "photoAnimationID", in: animation)
                             } else {
                                 Image(systemName: "person.circle.fill")
                                     .resizable()
                                     .foregroundColor(Color.gray.opacity(0.5))
-                                    .frame(width: 80, height: 80)
+                                    .frame(width: 72, height: 72)
                                     .matchedGeometryEffect(id: "photoAnimationID", in: animation)
                             }
                         }
                         .buttonStyle(PlainButtonStyle())
-                        
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Ad Soyad").font(.system(size: 11)).foregroundColor(.gray)
+
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(student.name ?? "İsimsiz")
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundColor(Color(hex: "#202124"))
-                            
+
                             HStack(spacing: 24) {
                                 VStack(alignment: .leading) {
                                     Text("Okul Numarası").font(.system(size: 11)).foregroundColor(.gray)
@@ -70,10 +70,19 @@ struct StudentDetailView: View {
                                         .foregroundColor(Color(hex: "#202124"))
                                 }
                             }
+
+                            // Bölüm: kendi satırında
+                            VStack(alignment: .leading) {
+                                Text("Bölüm").font(.system(size: 11)).foregroundColor(.gray)
+                                Text(viewModel.currentStudent?.bolum ?? student.bolum ?? "---")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(Color(hex: "#202124"))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer()
                     }
-                    
+
                     HStack {
                         VStack(alignment: .leading) {
                             Text("Olumlu Davranış").font(.system(size: 13, weight: .bold)).foregroundColor(Color(hex: "#202124"))
@@ -88,7 +97,9 @@ struct StudentDetailView: View {
                         }
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
                 .background(Color.white)
                 
                 Divider()
@@ -145,6 +156,8 @@ struct StudentDetailView: View {
                 }
                 .background(Color(hex: "#F8F9FA"))
                 
+                
+                
                 // --- ÖĞRENCİ DETAY SAYFASI BANNER REKLAMI ---
                 // Yayınlarken buradaki ID'yi kendi ÖĞRENCİ DETAY Banner ID'n ile değiştir
                 BannerAdView(adUnitID: "xaytt1r35qcwzokl")
@@ -155,6 +168,12 @@ struct StudentDetailView: View {
             }
             .navigationTitle("Öğrenci Bilgileri")
             .navigationBarTitleDisplayMode(.inline)
+            
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    InviteCodeButton(studentNo: student.studentNo ?? "")
+                }
+            }
             
             // --- SİLME ONAY ---
             if showingCustomDeleteAlert {
@@ -507,5 +526,45 @@ struct SubtleButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.85 : 1.0)
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
+
+struct InviteCodeButton: View {
+    let studentNo: String
+    @State private var message = ""
+    @State private var showing = false
+
+    var body: some View {
+        if Auth.auth().currentUser?.email?.lowercased() == "bilisim@bilisim.com" {
+            Button(action: create) {
+                Image(systemName: "person.badge.key.fill")
+            }
+                .alert("Davet Kodu", isPresented: $showing) {
+                    Button("Tamam", role: .cancel) {}
+                } message: {
+                    Text(message)
+                }
+        }
+    }
+
+    private func create() {
+        let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
+        guard !schoolID.isEmpty, !studentNo.isEmpty else { return }
+        let letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        let code = String((0..<8).map { _ in letters.randomElement()! })
+        let expires = Date().addingTimeInterval(90 * 24 * 60 * 60)
+
+        Firestore.firestore().collection("Schools").document(schoolID)
+            .collection("InviteCodes").document(code)
+            .setData(["studentNo": studentNo, "expiresAt": Timestamp(date: expires)]) { error in
+                if let error = error {
+                    message = "Hata: \(error.localizedDescription)"
+                } else {
+                    UIPasteboard.general.string = code
+                    message = "\(code)\nKopyalandı. 90 gün geçerli, tek kullanımlık."
+                }
+                showing = true
+            }
     }
 }

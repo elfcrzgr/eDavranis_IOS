@@ -1,5 +1,6 @@
 import SwiftUI
 import FirebaseAuth
+import FirebaseFirestore
 
 struct LoginView: View {
     @AppStorage("savedEmail") private var email = ""
@@ -100,17 +101,40 @@ struct LoginView: View {
             return
         }
         schoolCode = schoolCode.lowercased()
-        isLoading = true
-        Auth.auth().signIn(withEmail: email, password: password) { result, error in
-            isLoading = false
-            if let error = error {
-                errorMessage = "Giriş başarısız oldu. E-posta veya şifre hatalı olabilir."
-                showAlert = true
-            } else {
-                // Giriş başarılı — ContentView'e haber ver
-                NotificationCenter.default.post(name: NSNotification.Name("LocalLoginSuccess"), object: nil)
-            }
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "/", with: "")
+        guard !schoolCode.isEmpty else {
+            loginFailed()
+            return
         }
+        isLoading = true
+
+        Auth.auth().signIn(withEmail: email, password: password) { result, error in
+            guard error == nil, let userEmail = result?.user.email else {
+                loginFailed()
+                return
+            }
+
+            // Bu kullanıcı bu okulun öğretmeni mi?
+            Firestore.firestore()
+                .collection("Schools").document(schoolCode)
+                .collection("Teachers").document(userEmail)
+                .getDocument(source: .server) { doc, _ in
+                    guard doc?.exists == true else {
+                        try? Auth.auth().signOut()
+                        loginFailed()
+                        return
+                    }
+                    isLoading = false
+                    NotificationCenter.default.post(name: NSNotification.Name("LocalLoginSuccess"), object: nil)
+                }
+        }
+    }
+
+    private func loginFailed() {
+        isLoading = false
+        errorMessage = "Giriş başarısız. E-posta, şifre veya okul kodu hatalı olabilir."
+        showAlert = true
     }
     
     private func demoLogin() {

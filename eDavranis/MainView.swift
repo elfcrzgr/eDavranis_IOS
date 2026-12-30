@@ -10,6 +10,9 @@ struct MainView: View {
     @State private var classText = ""
     @State private var oldClassText = ""
     
+    @State private var onlyMine = false
+    @State private var myStudentNos: Set<String> = []
+    
     @State private var teacherName = ""
     
     // --- ŞİFRE DEĞİŞTİRME STATES ---
@@ -24,8 +27,15 @@ struct MainView: View {
     enum SortType { case defaultSort, name, studentClass, positive, negative }
     @State private var currentSort: SortType = .defaultSort
     
+    private var isDemo: Bool {
+        Auth.auth().currentUser?.email?.lowercased() == "demo@edavranis.com"
+    }
+    
     var filteredStudents: [Student] {
         var result = viewModel.students
+        if onlyMine {
+            result = result.filter { myStudentNos.contains($0.studentNo ?? "") }
+        }
         let isSearching = !searchText.isEmpty || !classText.isEmpty
         
         if !searchText.isEmpty {
@@ -170,23 +180,35 @@ struct MainView: View {
                             }
                         
                         Menu {
-                            Button { currentSort = .name } label: {
-                                if currentSort == .name { Label("Ada Göre (A-Z)", systemImage: "checkmark") } else { Text("Ada Göre (A-Z)") }
+                            Button {
+                                if onlyMine {
+                                    onlyMine = false              // tekrar basınca kapanır
+                                } else {
+                                    onlyMine = true
+                                    currentSort = .defaultSort    // diğer sıralamalar iptal
+                                    loadMyRecords()
+                                }
+                            } label: {
+                                if onlyMine { Label("Benim Kayıtlarım", systemImage: "checkmark") } else { Text("Benim Kayıtlarım") }
                             }
-                            Button { currentSort = .studentClass } label: {
-                                if currentSort == .studentClass { Label("Sınıfa Göre", systemImage: "checkmark") } else { Text("Sınıfa Göre") }
+                            Button { onlyMine = false; currentSort = .name } label: {
+                                if !onlyMine && currentSort == .name { Label("Ada Göre (A-Z)", systemImage: "checkmark") } else { Text("Ada Göre (A-Z)") }
                             }
-                            Button { currentSort = .positive } label: {
-                                if currentSort == .positive { Label("En Çok Olumlu", systemImage: "checkmark") } else { Text("En Çok Olumlu") }
+                            Button { onlyMine = false; currentSort = .studentClass } label: {
+                                if !onlyMine && currentSort == .studentClass { Label("Sınıfa Göre", systemImage: "checkmark") } else { Text("Sınıfa Göre") }
                             }
-                            Button { currentSort = .negative } label: {
-                                if currentSort == .negative { Label("En Çok Olumsuz", systemImage: "checkmark") } else { Text("En Çok Olumsuz") }
+                            Button { onlyMine = false; currentSort = .positive } label: {
+                                if !onlyMine && currentSort == .positive { Label("En Çok Olumlu", systemImage: "checkmark") } else { Text("En Çok Olumlu") }
+                            }
+                            Button { onlyMine = false; currentSort = .negative } label: {
+                                if !onlyMine && currentSort == .negative { Label("En Çok Olumsuz", systemImage: "checkmark") } else { Text("En Çok Olumsuz") }
                             }
                         } label: {
                             Image(systemName: "line.3.horizontal.decrease.circle.fill")
                                 .font(.system(size: 26))
                                 .foregroundColor(Color(hex: "#1A73E8"))
                         }
+                        
                     }
                     .padding()
                     .background(Color.white)
@@ -254,6 +276,18 @@ struct MainView: View {
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundColor(Color(hex: "#202124"))
                             
+                            if isDemo {
+                                Text("Demo hesabında şifre değiştirilemez.")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(Color(hex: "#D93025"))
+                                    .multilineTextAlignment(.center)
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity)
+                                    .background(Color(hex: "#FCE8E6"))
+                                    .cornerRadius(8)
+                                    .padding(.horizontal, 10)
+                            }
+                            
                             VStack(alignment: .leading, spacing: 12) {
                                 // Mevcut Şifre Giriş Kutusu
                                 SecureField("", text: $currentPassword, prompt: Text("Mevcut Şifreniz").foregroundColor(.gray))
@@ -277,6 +311,8 @@ struct MainView: View {
                                     .foregroundColor(.black)
                             }
                             .padding(.horizontal, 10)
+                            .disabled(isDemo)
+                            .opacity(isDemo ? 0.5 : 1)
                             
                             HStack(spacing: 12) {
                                 Button("İptal") {
@@ -302,9 +338,9 @@ struct MainView: View {
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 48)
-                                .background(Color(hex: "#1A73E8"))
+                                .background(Color(hex: isDemo ? "#BDC1C6" : "#1A73E8"))
                                 .cornerRadius(10)
-                                .disabled(isPasswordLoading)
+                                .disabled(isPasswordLoading || isDemo)
                             }
                             .padding(.horizontal, 10)
                         }
@@ -322,6 +358,7 @@ struct MainView: View {
             .onAppear {
                 viewModel.fetchStudents()
                 fetchTeacherName()
+                if onlyMine { loadMyRecords() }
             }
             
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("RefreshMainView"))) { _ in
@@ -337,6 +374,25 @@ struct MainView: View {
         }
     }
     
+
+
+private func loadMyRecords() {
+    guard let raw = Auth.auth().currentUser?.email?.trimmingCharacters(in: .whitespaces) else { return }
+    let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
+    if schoolID.isEmpty { return }
+
+    var emails = [raw]
+    if raw.lowercased() != raw { emails.append(raw.lowercased()) }
+
+    Firestore.firestore().collection("Schools").document(schoolID).collection("Behaviors")
+        .whereField("teacherEmail", in: emails)
+        .getDocuments { snap, _ in
+            guard let docs = snap?.documents else { return }
+            myStudentNos = Set(docs.compactMap { $0.data()["studentNo"] as? String })
+        }
+}
+
+
     // --- GÜVENLİ ŞİFRE DEĞİŞTİRME MOTORU (RE-AUTHENTICATION DAHİL) ---
         private func updatePasswordWithReauth() {
             // Önce aktif kullanıcıyı ve e-postasını alıyoruz

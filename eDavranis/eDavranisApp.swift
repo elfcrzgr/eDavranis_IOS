@@ -18,9 +18,7 @@ struct eDavranisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @Environment(\.scenePhase) private var scenePhase // Yaşam döngüsünü dinlemek için
     
-    // Uygulamanızın mevcut okul ID'sini nasıl tuttuğunuza göre burayı ayarlayın.
-    // Sabit ise doğrudan, UserDefaults ise oradan çekin.
-    let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? "mms"
+ 
 
     var body: some Scene {
         WindowGroup {
@@ -37,23 +35,23 @@ struct eDavranisApp: App {
     }
 
     private func guncelleOgretmenAktivite() {
-        guard let email = Auth.auth().currentUser?.email?.lowercased().trimmingCharacters(in: .whitespaces) else { return }
-        
+        guard UserDefaults.standard.string(forKey: "userRole") != "parent" else { return }
+        let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
+        guard !schoolID.isEmpty,
+              let email = Auth.auth().currentUser?.email?.lowercased().trimmingCharacters(in: .whitespaces) else { return }
+
         let defaults = UserDefaults.standard
         let lastPing = defaults.double(forKey: "last_active_ping")
         let now = Date().timeIntervalSince1970
 
         if now - lastPing > 30 * 60 { // 30 dakika
-            let db = Firestore.firestore()
-            db.collection("Schools").document(schoolID)
-              .collection("Teachers").document(email)
-              .updateData([
-                  "lastActiveAt": FieldValue.serverTimestamp()
-              ]) { error in
-                  if error == nil {
-                      defaults.set(now, forKey: "last_active_ping")
-                  }
-              }
+            Firestore.firestore().collection("Schools").document(schoolID)
+                .collection("Teachers").document(email)
+                .updateData(["lastActiveAt": FieldValue.serverTimestamp()]) { error in
+                    if error == nil {
+                        defaults.set(now, forKey: "last_active_ping")
+                    }
+                }
         }
     }
 

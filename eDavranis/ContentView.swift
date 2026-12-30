@@ -4,38 +4,30 @@ import FirebaseAuth
 struct ContentView: View {
     @AppStorage("schoolID") private var schoolCode = ""
     @AppStorage("savedEmail") private var savedEmail = ""
+    @AppStorage("userRole") private var userRole = "teacher"
     @State private var isUserLoggedIn = false
-    
+
     var body: some View {
         Group {
-            // Eğer Firebase ile kurumsal giriş yapılmışsa VEYA öğretmen yerel modu seçmişse ana ekrana al
-            if isUserLoggedIn || (schoolCode.isEmpty && savedEmail == "local_teacher@user.com") {
+            if isUserLoggedIn && userRole == "parent" {
+                ParentView()
+            } else if isUserLoggedIn || (schoolCode.isEmpty && savedEmail == "local_teacher@user.com") {
                 MainView()
             } else {
-                LoginView()
+                RootLoginView()
             }
         }
-        .onAppear {
-            // İlk açılışta oturum kontrolü
-            checkAuth()
-        }
-        // Sınıf yönetiminden gelen "Giriş Başarılı" sinyalini dinliyoruz
+        .onAppear { isUserLoggedIn = Auth.auth().currentUser != nil }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("LocalLoginSuccess"))) { _ in
-            self.isUserLoggedIn = true
+            userRole = "teacher"
+            isUserLoggedIn = true
         }
-        
-        // ContentView.swift içindeki Group veya ZStack'in en altına ekle:
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ParentLoginSuccess"))) { _ in
+            userRole = "parent"
+            isUserLoggedIn = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("UserLoggedOut"))) { _ in
-            self.isUserLoggedIn = false
-            // Hafıza temizlendiği için ContentView otomatik olarak LoginView'u ekrana basacak
-        }
-    }
-    
-    private func checkAuth() {
-        if Auth.auth().currentUser != nil {
-            self.isUserLoggedIn = true
-        } else {
-            self.isUserLoggedIn = false
+            isUserLoggedIn = false
         }
     }
 }
