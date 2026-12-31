@@ -34,6 +34,19 @@ private func redeem(schoolID: String, code: String, done: @escaping (Error?) -> 
     }
 }
 
+private func removeStudent(schoolID: String, studentNo: String, done: @escaping (Error?) -> Void) {
+    guard !schoolID.isEmpty, !studentNo.isEmpty, let uid = Auth.auth().currentUser?.uid else {
+        return done(appError("Öğrenci kaldırılamadı."))
+    }
+    var values: [Any] = [studentNo]
+    if let number = Int(studentNo) { values.append(number) }
+    Firestore.firestore().collection("Schools").document(schoolID)
+        .collection("Parents").document(uid)
+        .updateData(["studentNos": FieldValue.arrayRemove(values)]) { error in
+            done(error == nil ? nil : appError("Öğrenci kaldırılamadı."))
+        }
+}
+
 private func deleteParent(schoolID: String, done: @escaping (Error?) -> Void) {
     guard !schoolID.isEmpty, let user = Auth.auth().currentUser, let email = user.email else {
         return done(appError("Oturum bulunamadı."))
@@ -428,6 +441,7 @@ struct ParentView: View {
     @State private var selected = ""
     @State private var newCode = ""
     @State private var askCode = false
+    @State private var askRemove = false
     @State private var askDelete = false
     @State private var message = ""
     @State private var showMessage = false
@@ -437,6 +451,11 @@ struct ParentView: View {
     }
     private var isDemo: Bool { Auth.auth().currentUser?.email?.lowercased() == demoParentEmail }
     private var schoolID: String { UserDefaults.standard.string(forKey: "schoolID") ?? "" }
+    private var removeTitle: String {
+        let name = (model.studentNames[current] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = name.isEmpty ? "Öğrenci" : name
+        return "\(shown) hesabınızdan kaldırılsın mı?"
+    }
 
     var body: some View {
         NavigationStack {
@@ -468,6 +487,9 @@ struct ParentView: View {
                 Menu {
                     if !isDemo {
                         Button("Çocuk ekle") { newCode = ""; askCode = true }
+                        if model.studentNos.count > 1 {
+                            Button("Öğrenciyi kaldır") { askRemove = true }
+                        }
                         Button("Hesabımı sil", role: .destructive) { askDelete = true }
                     }
                     Button("Çıkış yap") { logout() }
@@ -489,6 +511,22 @@ struct ParentView: View {
                 }
             }
             Button("İptal", role: .cancel) {}
+        }
+        .alert(removeTitle, isPresented: $askRemove) {
+            Button("Kaldır", role: .destructive) {
+                let studentNo = current
+                removeStudent(schoolID: schoolID, studentNo: studentNo) { error in
+                    if let error = error {
+                        message = error.localizedDescription
+                        showMessage = true
+                    } else {
+                        selected = model.studentNos.first(where: { $0 != studentNo }) ?? ""
+                    }
+                }
+            }
+            Button("Vazgeç", role: .cancel) {}
+        } message: {
+            Text("Öğrencinin bilgileri ve bildirimleri bu hesapta artık görünmeyecek. Tekrar eklemek için yeni bir davet kodu gerekir.")
         }
         .alert("Hesabınız kalıcı olarak silinsin mi?", isPresented: $askDelete) {
             Button("Sil", role: .destructive) {
