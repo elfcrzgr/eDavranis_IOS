@@ -57,43 +57,37 @@ private func deleteParent(schoolID: String, done: @escaping (Error?) -> Void) {
 struct RootLoginView: View {
     var body: some View {
         NavigationStack {
-            ZStack {
-                LinearGradient(
-                    colors: [Color.white, Color(hex: "#F1F3F6")],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+            GeometryReader { geo in
+                ZStack(alignment: .top) {
+                    AuthBackdrop(watermarkOpacity: 0.055)
 
-                VStack(spacing: 16) {
-                    Spacer()
+                    VStack(spacing: 16) {
+                        Spacer()
 
-               
-                    if UIImage(named: "edavranis_logo") != nil {
-                        Image("edavranis_logo")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 140, height: 140)
-                            .cornerRadius(28)
-                    } else {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 90))
-                            .foregroundColor(Color(hex: "#66BB6A"))
+                        if UIImage(named: "edavranis_logo") != nil {
+                            Image("edavranis_logo")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 140, height: 140)
+                                .cornerRadius(28)
+                        } else {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 90))
+                                .foregroundColor(Color(hex: "#66BB6A"))
+                        }
+
+                        Spacer()
+
+                        NavigationLink(destination: LoginView()) {
+                            startButton("ÖĞRETMEN GİRİŞİ", icon: "graduationcap.fill")
+                        }
+                        NavigationLink(destination: ParentLoginView()) {
+                            startButton("VELİ GİRİŞİ", icon: "figure.2.and.child.holdinghands")
+                        }
                     }
-
-                    
-
-                    Spacer()
-
-                    NavigationLink(destination: LoginView()) {
-                        startButton("ÖĞRETMEN GİRİŞİ", icon: "graduationcap.fill")
-                    }
-                    NavigationLink(destination: ParentLoginView()) {
-                        startButton("VELİ GİRİŞİ", icon: "figure.2.and.child.holdinghands")
-                    }
+                    .padding(.horizontal, 32)
+                    .frame(width: geo.size.width, height: geo.size.height * 0.85, alignment: .top)
                 }
-                .padding(24)
-                .padding(.bottom, 40)
             }
         }
         .preferredColorScheme(.light)
@@ -209,14 +203,7 @@ struct ParentLoginView: View {
             }
             .padding(24)
         }
-        .background(
-            LinearGradient(
-                colors: [Color.white, Color(hex: "#F1F3F6")],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-        )
+        .background(AuthBackdrop(watermarkOpacity: 0.035))
         .preferredColorScheme(.light)
         .onAppear { school = schoolID }
         .alert("Uyarı", isPresented: $showAlert) {

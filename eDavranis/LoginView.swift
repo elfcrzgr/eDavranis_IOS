@@ -76,14 +76,7 @@ struct LoginView: View {
             }
             .padding(24)
         }
-        .background(
-            LinearGradient(
-                colors: [Color.white, Color(hex: "#F1F3F6")],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-        )
+        .background(AuthBackdrop(watermarkOpacity: 0.035))
         .preferredColorScheme(.light)
         .alert(isPresented: $showAlert) {
             Alert(title: Text("Uyarı"), message: Text(errorMessage), dismissButton: .default(Text("Tamam")))
