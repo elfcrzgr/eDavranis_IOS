@@ -25,19 +25,16 @@ struct LoginView: View {
                 // GİRDİ ALANLARI
                 VStack(spacing: 16) {
                     TextField("E-posta", text: $email)
-                        .padding()
-                        .background(RoundedRectangle(cornerRadius: 12).stroke(Color.gray.opacity(0.5)))
+                        .modifier(LoginFieldStyle())
                         .keyboardType(.emailAddress)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                     
                     SecureField("Şifre", text: $password)
-                        .padding()
-                        .background(RoundedRectangle(cornerRadius: 12).stroke(Color.gray.opacity(0.5)))
+                        .modifier(LoginFieldStyle())
                     
                     TextField("Okul Kodu", text: $schoolCode)
-                        .padding()
-                        .background(RoundedRectangle(cornerRadius: 12).stroke(Color.gray.opacity(0.5)))
+                        .modifier(LoginFieldStyle())
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                 }
@@ -79,6 +76,15 @@ struct LoginView: View {
             }
             .padding(24)
         }
+        .background(
+            LinearGradient(
+                colors: [Color.white, Color(hex: "#F1F3F6")],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        )
+        .preferredColorScheme(.light)
         .alert(isPresented: $showAlert) {
             Alert(title: Text("Uyarı"), message: Text(errorMessage), dismissButton: .default(Text("Tamam")))
         }
@@ -87,7 +93,7 @@ struct LoginView: View {
     private func HACizgisi() -> some View {
         HStack {
             VStack { Divider().background(Color.gray) }
-            Text("Veya").foregroundColor(.gray).font(.system(size: 12))
+            Text("Veya").foregroundColor(Color(hex: "#5F6368")).font(.system(size: 12))
             VStack { Divider().background(Color.gray) }
         }
         .padding(.vertical, 8)
@@ -147,5 +153,15 @@ struct LoginView: View {
     private func openMailApp() {
         let mailStr = "mailto:ferhat_coker@yahoo.com?subject=E-Davranis%20Sistemi%20Kayit%20Talebi"
         if let url = URL(string: mailStr) { UIApplication.shared.open(url) }
+    }
+}
+
+private struct LoginFieldStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .foregroundColor(Color(hex: "#202124"))
+            .padding()
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
     }
 }

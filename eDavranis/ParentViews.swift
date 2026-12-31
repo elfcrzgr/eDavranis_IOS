@@ -58,7 +58,12 @@ struct RootLoginView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color.black.ignoresSafeArea()
+                LinearGradient(
+                    colors: [Color.white, Color(hex: "#F1F3F6")],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
 
                 VStack(spacing: 16) {
                     Spacer()
@@ -91,7 +96,7 @@ struct RootLoginView: View {
                 .padding(.bottom, 40)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 
     private func startButton(_ title: String, icon: String) -> some View {
@@ -132,7 +137,7 @@ struct ParentLoginView: View {
                     .padding(.top, 30)
                 Text(isNew ? "Veli hesabı oluşturun" : "Öğrencinizin davranışlarını takip edin")
                     .font(.system(size: 14))
-                    .foregroundColor(.gray)
+                    .foregroundColor(Color(hex: "#5F6368"))
                     .padding(.bottom, 8)
 
                 Group {
@@ -182,6 +187,7 @@ struct ParentLoginView: View {
                         }
                     }
                     .font(.system(size: 13))
+                    .foregroundColor(Color(hex: "#5F6368"))
                 }
 
                 Button {
@@ -203,6 +209,15 @@ struct ParentLoginView: View {
             }
             .padding(24)
         }
+        .background(
+            LinearGradient(
+                colors: [Color.white, Color(hex: "#F1F3F6")],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        )
+        .preferredColorScheme(.light)
         .onAppear { school = schoolID }
         .alert("Uyarı", isPresented: $showAlert) {
             Button("Tamam", role: .cancel) {}
@@ -289,8 +304,10 @@ struct ParentLoginView: View {
 private struct FieldStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
+            .foregroundColor(Color(hex: "#202124"))
             .padding()
-            .background(RoundedRectangle(cornerRadius: 12).stroke(Color.gray.opacity(0.5)))
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
     }
 }
 
