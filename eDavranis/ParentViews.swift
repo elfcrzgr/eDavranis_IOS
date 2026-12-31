@@ -306,7 +306,9 @@ private struct FieldStyle: ViewModifier {
 // MARK: - VELİ ANA EKRANI
 final class ParentViewModel: ObservableObject {
     @Published var studentNos: [String] = []
+    @Published var studentNames: [String: String] = [:]
     private var listener: ListenerRegistration?
+    private var nameListeners: [ListenerRegistration] = []
 
     func start() {
         let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
@@ -315,11 +317,110 @@ final class ParentViewModel: ObservableObject {
         listener = Firestore.firestore().collection("Schools").document(schoolID)
             .collection("Parents").document(uid)
             .addSnapshotListener { [weak self] doc, _ in
-                self?.studentNos = doc?.data()?["studentNos"] as? [String] ?? []
+                let nos = doc?.data()?["studentNos"] as? [String] ?? []
+                self?.studentNos = nos
+                self?.listenForNames(schoolID: schoolID, studentNos: nos)
             }
     }
 
-    deinit { listener?.remove() }
+    private func listenForNames(schoolID: String, studentNos: [String]) {
+        nameListeners.forEach { $0.remove() }
+        nameListeners.removeAll()
+        let school = Firestore.firestore().collection("Schools").document(schoolID)
+        for studentNo in studentNos {
+            let listener = school.collection("Students").document(studentNo)
+                .addSnapshotListener { [weak self] doc, _ in
+                    let name = doc?.data()?["name"] as? String ?? ""
+                    DispatchQueue.main.async {
+                        self?.studentNames[studentNo] = name
+                    }
+                }
+            nameListeners.append(listener)
+        }
+    }
+
+    deinit {
+        listener?.remove()
+        nameListeners.forEach { $0.remove() }
+    }
+}
+
+private func parentFirstName(_ name: String?) -> String {
+    let clean = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let first = clean.split(separator: " ").first, !first.isEmpty else { return "Öğrenci" }
+    let text = String(first)
+    return text.prefix(1).uppercased(with: Locale(identifier: "tr_TR"))
+        + text.dropFirst().lowercased(with: Locale(identifier: "tr_TR"))
+}
+
+private struct ParentStudentChips: View {
+    let studentNos: [String]
+    let names: [String: String]
+    let selected: String
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(studentNos, id: \.self) { studentNo in
+                        chip(studentNo)
+                            .id(studentNo)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+            }
+            .onAppear { scroll(proxy) }
+            .onChange(of: selected) { _, _ in scroll(proxy) }
+        }
+    }
+
+    private func chip(_ studentNo: String) -> some View {
+        let isSelected = studentNo == selected
+        let first = parentFirstName(names[studentNo])
+        return Button {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                onSelect(studentNo)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(String(first.prefix(1)))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(isSelected ? .white : Color(hex: "#2E7D32"))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(isSelected ? Color.white.opacity(0.22) : Color(hex: "#E8F5E9")))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(first)
+                        .font(.system(size: 14, weight: .bold))
+                    Text("No: \(studentNo)")
+                        .font(.system(size: 11))
+                        .foregroundColor(isSelected ? Color.white.opacity(0.92) : Color(hex: "#5F6368"))
+                }
+            }
+            .foregroundColor(isSelected ? .white : Color(hex: "#202124"))
+            .padding(.leading, 10)
+            .padding(.trailing, 14)
+            .frame(height: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 20)
+                    .fill(isSelected ? Color(hex: "#66BB6A") : Color.white)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .stroke(isSelected ? Color.clear : Color(hex: "#DADCE0"), lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(isSelected ? 0.12 : 0), radius: 4, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy) {
+        guard !selected.isEmpty else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            proxy.scrollTo(selected, anchor: .center)
+        }
+    }
 }
 
 struct ParentView: View {
@@ -341,11 +442,12 @@ struct ParentView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if model.studentNos.count > 1 {
-                    Picker("Öğrenci", selection: Binding(get: { current }, set: { selected = $0 })) {
-                        ForEach(model.studentNos, id: \.self) { Text("No: \($0)").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
+                    ParentStudentChips(
+                        studentNos: model.studentNos,
+                        names: model.studentNames,
+                        selected: current,
+                        onSelect: { selected = $0 }
+                    )
                 }
                 if current.isEmpty {
                     Spacer()
@@ -374,6 +476,7 @@ struct ParentView: View {
                 }
             }
         }
+        .preferredColorScheme(.light)
         .onAppear {
             model.start()
             ParentPush.start()
