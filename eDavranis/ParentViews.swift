@@ -330,7 +330,7 @@ struct ParentView: View {
 
     var body: some View {
         NavigationStack {
-            VStack {
+            VStack(spacing: 0) {
                 if model.studentNos.count > 1 {
                     Picker("Öğrenci", selection: Binding(get: { current }, set: { selected = $0 })) {
                         ForEach(model.studentNos, id: \.self) { Text("No: \($0)").tag($0) }
@@ -345,6 +345,11 @@ struct ParentView: View {
                 } else {
                     ChildView(studentNo: current).id(current)
                 }
+                BannerAdView(adUnitID: "xaytt1r35qcwzokl")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Color(hex: "#F8F9FA"))
+                    .shadow(color: Color.black.opacity(0.05), radius: 3, y: -2)
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
