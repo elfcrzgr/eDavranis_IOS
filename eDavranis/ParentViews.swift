@@ -254,8 +254,11 @@ struct ParentLoginView: View {
                 if let newUser = newUser {
                     newUser.delete { _ in show(error.localizedDescription) }
                 } else {
-                    try? Auth.auth().signOut()
-                    show(error.localizedDescription)
+                    let uid = Auth.auth().currentUser?.uid ?? ""
+                    ParentPush.removeCurrentDeviceToken(schoolID: cleanSchool, uid: uid) {
+                        try? Auth.auth().signOut()
+                        show(error.localizedDescription)
+                    }
                 }
                 return
             }
@@ -271,8 +274,11 @@ struct ParentLoginView: View {
                 .collection("Parents").document(uid)
                 .getDocument(source: .server) { doc, _ in
                     guard doc?.exists == true else {
-                        try? Auth.auth().signOut()
-                        return show(failText)
+                        ParentPush.removeCurrentDeviceToken(schoolID: cleanSchool, uid: uid) {
+                            try? Auth.auth().signOut()
+                            show(failText)
+                        }
+                        return
                     }
                     finish()
                 }
@@ -398,10 +404,14 @@ struct ParentView: View {
     }
 
     private func logout() {
-        try? Auth.auth().signOut()
-        UserDefaults.standard.set("", forKey: "schoolID")
-        UserDefaults.standard.set("", forKey: "savedEmail")
-        NotificationCenter.default.post(name: NSNotification.Name("UserLoggedOut"), object: nil)
+        let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
+        let uid = Auth.auth().currentUser?.uid ?? ""
+        ParentPush.removeCurrentDeviceToken(schoolID: schoolID, uid: uid) {
+            try? Auth.auth().signOut()
+            UserDefaults.standard.set("", forKey: "schoolID")
+            UserDefaults.standard.set("", forKey: "savedEmail")
+            NotificationCenter.default.post(name: NSNotification.Name("UserLoggedOut"), object: nil)
+        }
     }
 }
 

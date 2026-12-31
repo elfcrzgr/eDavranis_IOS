@@ -45,4 +45,39 @@ enum ParentPush {
                 "platform": "ios"
             ], merge: true)
     }
+
+    static func removeCurrentDeviceToken(schoolID: String, uid: String, done: @escaping () -> Void) {
+        var finished = false
+        let finish = {
+            DispatchQueue.main.async {
+                guard !finished else { return }
+                finished = true
+                done()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: finish)
+
+        guard !schoolID.isEmpty, !uid.isEmpty else {
+            finish()
+            return
+        }
+
+        Messaging.messaging().token { token, _ in
+            guard let token, !token.isEmpty else {
+                finish()
+                return
+            }
+            let parent = Firestore.firestore().collection("Schools").document(schoolID)
+                .collection("Parents").document(uid)
+            parent.getDocument { doc, _ in
+                var update: [String: Any] = [
+                    "fcmTokens": FieldValue.arrayRemove([token])
+                ]
+                if doc?.data()?["fcmToken"] as? String == token {
+                    update["fcmToken"] = FieldValue.delete()
+                }
+                parent.updateData(update) { _ in finish() }
+            }
+        }
+    }
 }
