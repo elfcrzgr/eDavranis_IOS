@@ -69,7 +69,6 @@ struct RootLoginView: View {
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: 140, height: 140)
-                                .cornerRadius(28)
                         } else {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.system(size: 90))
