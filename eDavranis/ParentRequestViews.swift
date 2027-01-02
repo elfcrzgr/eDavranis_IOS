@@ -1117,7 +1117,7 @@ struct ParentRequestsAdminView: View {
         let data = request.data()
         let studentName = (match?.realName.isEmpty == false) ? (match?.realName ?? "") : ParentRequestAPI.textValue(data["studentName"])
         let studentNo = ParentRequestAPI.textValue(data["studentNo"])
-        let message = "Merhaba, eDavranış uygulaması için \(studentName) (\(studentNo)) adına veli kayıt başvurusu geldi. Bu başvuruyu siz mi yaptınız? (Evet / Hayır)"
+        let message = "Merhaba, eDavranış uygulaması için \(studentName) (\(studentNo)) adına veli kayıt başvurusu geldi. Bu başvuruyu siz mi yaptınız? Lütfen yalnızca *EVET* veya *HAYIR* yazarak yanıt veriniz."
         var components = URLComponents(string: "https://wa.me/\(digits)")
         components?.queryItems = [URLQueryItem(name: "text", value: message)]
         if let url = components?.url {
