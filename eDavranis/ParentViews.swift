@@ -86,6 +86,7 @@ struct RootLoginView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
+                let logoSize = min(max(min(geo.size.width * 0.45, geo.size.height * 0.24), 140), 240)
                 ZStack(alignment: .top) {
                     AuthBackdrop(watermarkOpacity: 0.055)
 
@@ -96,10 +97,10 @@ struct RootLoginView: View {
                             Image("edavranis_logo")
                                 .resizable()
                                 .scaledToFit()
-                                .frame(width: 182, height: 182)
+                                .frame(width: logoSize, height: logoSize)
                         } else {
                             Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 117))
+                                .font(.system(size: logoSize * 0.64))
                                 .foregroundColor(Color(hex: "#66BB6A"))
                         }
 
