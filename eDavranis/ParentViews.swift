@@ -163,8 +163,10 @@ struct ParentLoginView: View {
                 Group {
                     TextField("E-posta", text: $email)
                         .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
                         .modifier(FieldStyle())
                     SecureField("Şifre", text: $password)
+                        .textContentType(.password)
                         .modifier(FieldStyle())
                 }
                 .textInputAutocapitalization(.never)

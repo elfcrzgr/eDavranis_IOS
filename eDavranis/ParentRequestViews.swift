@@ -645,22 +645,24 @@ struct ParentRequestForm: View {
                     classOptions = option?.classes ?? []
                     studentClass = ""
                 }
-                field("Veli Ad Soyad", text: $parentName)
+                field("Veli Ad Soyad", text: $parentName, contentType: .name)
                 TextField("0(5XX) XXX XX XX", text: $parentPhone)
                     .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
                     .modifier(RequestFieldStyle())
                     .onChange(of: parentPhone) { _, newValue in
                         let formatted = PhoneFormat.display(newValue)
                         if formatted != newValue { parentPhone = formatted }
                     }
-                field("E-posta", text: $email, disabled: addStudent, keyboard: .emailAddress)
+                field("E-posta", text: $email, disabled: addStudent, keyboard: .emailAddress, contentType: .emailAddress)
                 if !addStudent {
                     SecureField("Şifre", text: $password)
+                        .textContentType(.newPassword)
                         .modifier(RequestFieldStyle())
                 }
-                field("Öğrenci Adı", text: $studentName)
+                field("Öğrenci Adı", text: $studentName, contentType: nil)
                 classField
-                field("Öğrenci Numarası", text: $studentNo, keyboard: .numberPad)
+                field("Öğrenci Numarası", text: $studentNo, keyboard: .numberPad, contentType: nil)
 
                 Button(action: submit) {
                     Text(isLoading ? "BEKLEYİN..." : "BAŞVURUYU GÖNDER")
@@ -718,6 +720,7 @@ struct ParentRequestForm: View {
         if classOptions.isEmpty {
             TextField("Örn: 9-G veya ATP 12-A", text: $studentClass)
                 .lineLimit(1)
+                .textContentType(nil)
                 .modifier(RequestFieldStyle())
         } else {
             Menu {
@@ -743,9 +746,10 @@ struct ParentRequestForm: View {
         }
     }
 
-    private func field(_ title: String, text: Binding<String>, disabled: Bool = false, keyboard: UIKeyboardType = .default) -> some View {
+    private func field(_ title: String, text: Binding<String>, disabled: Bool = false, keyboard: UIKeyboardType = .default, contentType: UITextContentType? = nil) -> some View {
         TextField(title, text: text)
             .keyboardType(keyboard)
+            .textContentType(contentType)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .disabled(disabled)
