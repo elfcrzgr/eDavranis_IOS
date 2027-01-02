@@ -1025,20 +1025,36 @@ struct ParentRequestsAdminView: View {
     private var schoolID: String { UserDefaults.standard.string(forKey: "schoolID") ?? "" }
 
     var body: some View {
-        List {
+        Group {
             if !errorText.isEmpty {
-                Text(errorText)
+                emptyState(errorText)
             } else if requests.isEmpty {
-                Text("Onay bekleyen başvuru yok.")
-                    .foregroundColor(.gray)
+                emptyState("Bekleyen veli başvurusu yok.")
             } else {
-                ForEach(requests, id: \.documentID) { doc in
-                    requestRow(doc)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(requests, id: \.documentID) { doc in
+                            requestRow(doc)
+                        }
+                    }
+                    .padding(16)
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(hex: "#F5F7FA"))
         .navigationTitle("Veli Başvuruları")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.white, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text("Veli Başvuruları")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(Color(hex: "#1F2937"))
+            }
+        }
+        .preferredColorScheme(.light)
         .onAppear(perform: load)
         .overlay {
             if rejectTarget != nil {
@@ -1098,53 +1114,183 @@ struct ParentRequestsAdminView: View {
         }
     }
 
+    private func emptyState(_ text: String) -> some View {
+        VStack {
+            Spacer()
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Color(hex: "#DCFCE7"))
+                        .frame(width: 56, height: 56)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundColor(Color(hex: "#16A34A"))
+                }
+                Text(text)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(Color(hex: "#1F2937"))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity)
+            .background(Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: "#E5E7EB"), lineWidth: 1))
+            .cornerRadius(18)
+            .padding(.horizontal, 20)
+            Spacer()
+        }
+    }
+
     private func requestRow(_ doc: QueryDocumentSnapshot) -> some View {
         let data = doc.data()
         let phone = ParentRequestAPI.textValue(data["parentPhone"])
+        let shownPhone = PhoneFormat.display(phone)
         let match = studentsLoaded ? ParentRequestAPI.matchStudent(request: doc, students: students) : nil
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(ParentRequestAPI.textValue(data["parentName"])).font(.headline)
-            Text(phone)
-            Text(ParentRequestAPI.textValue(data["parentEmail"]))
-            Text("\(ParentRequestAPI.textValue(data["studentName"])) · \(ParentRequestAPI.textValue(data["studentClass"])) · No: \(ParentRequestAPI.textValue(data["studentNo"]))")
-            Text(ParentRequestAPI.dateLabel(data["createdAt"])).foregroundColor(.gray)
-            if let match = match {
-                matchBadge(match)
+        let missing = match?.kind == .missing
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(ParentRequestAPI.textValue(data["parentName"]))
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(Color(hex: "#1F2937"))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let match = match {
+                    matchBadge(match)
+                }
             }
-            HStack {
-                Button("Ara") { open("tel:\(PhoneFormat.digits(phone))") }
-                Button("WhatsApp") { openWhatsApp(phone, request: doc, match: match) }
-                Button("Onayla") { approve(doc) }
-                Button("Reddet") {
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Color(hex: "#334155"))
+                    Text("\(ParentRequestAPI.textValue(data["studentName"]))  •  \(ParentRequestAPI.textValue(data["studentClass"]))  •  No: \(ParentRequestAPI.textValue(data["studentNo"]))")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Color(hex: "#1F2937"))
+                }
+                if let match = match, match.kind != .matched {
+                    Text(match.kind == .mismatch
+                         ? "Sistemde: \(match.realName) (\(match.realClass))"
+                         : "Bu numarada kayıtlı öğrenci bulunamadı.")
+                        .font(.system(size: 13))
+                        .foregroundColor(match.kind == .mismatch ? Color(hex: "#B45309") : Color(hex: "#B91C1C"))
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(hex: "#F8FAFC"))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+            .cornerRadius(10)
+
+            detailRow(icon: "phone.fill", text: shownPhone.isEmpty ? phone : shownPhone, color: "#334155")
+            detailRow(icon: "envelope.fill", text: ParentRequestAPI.textValue(data["parentEmail"]), color: "#334155")
+            detailRow(icon: "clock", text: ParentRequestAPI.dateLabel(data["createdAt"]), color: "#64748B", size: 13)
+
+            HStack(spacing: 10) {
+                actionButton("Ara", icon: "phone.fill", foreground: "#2563EB", background: "#EFF6FF", height: 40) {
+                    open("tel:\(PhoneFormat.digits(phone))")
+                }
+                actionButton("WhatsApp", icon: "message.fill", foreground: "#15803D", background: "#ECFDF5", height: 40) {
+                    openWhatsApp(phone, request: doc, match: match)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button(action: { approve(doc) }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark")
+                        Text("Onayla")
+                    }
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(missing ? Color(hex: "#CBD5E1") : Color(hex: "#66BB6A"))
+                    .cornerRadius(10)
+                }
+                .buttonStyle(.plain)
+                .disabled(missing)
+
+                Button(action: {
                     rejectReason = ""
                     rejectTarget = doc
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "xmark")
+                        Text("Reddet")
+                    }
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(Color(hex: "#DC2626"))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(Color(hex: "#FEF2F2"))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#DC2626"), lineWidth: 1))
+                    .cornerRadius(10)
                 }
-                .foregroundColor(.red)
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.borderless)
         }
-        .padding(.vertical, 6)
+        .padding(16)
+        .background(Color.white)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(hex: "#E5E7EB"), lineWidth: 1))
+        .cornerRadius(16)
+        .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
     }
 
-    @ViewBuilder
+    private func detailRow(icon: String, text: String, color: String, size: CGFloat = 14) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 13))
+                .foregroundColor(Color(hex: "#64748B"))
+                .frame(width: 16)
+            Text(text)
+                .font(.system(size: size))
+                .foregroundColor(Color(hex: color))
+                .lineLimit(1)
+        }
+    }
+
+    private func actionButton(_ title: String, icon: String, foreground: String, background: String, height: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(title)
+            }
+            .font(.system(size: 14, weight: .bold))
+            .foregroundColor(Color(hex: foreground))
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(Color(hex: background))
+            .cornerRadius(10)
+        }
+        .buttonStyle(.plain)
+    }
+
     private func matchBadge(_ match: ParentRequestAPI.StudentMatch) -> some View {
+        let title: String
+        let foreground: String
+        let background: String
         switch match.kind {
         case .matched:
-            Text("Eşleşti")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(hex: "#1E8E3E"))
+            title = "Eşleşti"
+            foreground = "#15803D"
+            background = "#DCFCE7"
         case .mismatch:
-            Text("Uyuşmazlık")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(hex: "#E37400"))
-            Text("Sistemde: \(match.realName) (\(match.realClass))")
-                .font(.system(size: 13))
-                .foregroundColor(Color(hex: "#E37400"))
+            title = "Uyuşmazlık"
+            foreground = "#B45309"
+            background = "#FEF3C7"
         case .missing:
-            Text("Öğrenci bulunamadı")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(hex: "#D93025"))
+            title = "Öğrenci Bulunamadı"
+            foreground = "#B91C1C"
+            background = "#FEE2E2"
         }
+        return Text(title)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(Color(hex: foreground))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color(hex: background))
+            .cornerRadius(999)
     }
 
     private func load() {
