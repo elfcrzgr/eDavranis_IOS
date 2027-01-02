@@ -42,11 +42,22 @@ enum SchoolDirectory {
                     .lowercased()
                 if status == "passive" || status == "inactive" { return nil }
                 let rawName = (doc.data()["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                return SchoolOption(id: doc.documentID, name: rawName.isEmpty ? doc.documentID : rawName)
+                let name = rawName.isEmpty ? doc.documentID : rawName
+                if SchoolDirectory.isDemoSchool(id: doc.documentID, name: name) { return nil }
+                return SchoolOption(id: doc.documentID, name: name)
             }
             .sorted { $0.name.compare($1.name, locale: Locale(identifier: "tr_TR")) == .orderedAscending }
             DispatchQueue.main.async { done(schools, nil) }
         }
+    }
+
+    static func isDemoSchool(id: String, name: String) -> Bool {
+        let cleanId = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return cleanId == "demo-okul"
+            || cleanId == "demo"
+            || cleanId.contains("demo")
+            || cleanName.contains("demo")
     }
 }
 
@@ -113,11 +124,15 @@ struct SchoolPickerField: View {
                 return
             }
             schools = loaded
+            if SchoolDirectory.isDemoSchool(id: selectedId, name: selectedId) {
+                selectedId = ""
+            }
             if loaded.isEmpty {
                 errorText = "Aktif okul bulunamadı."
                 return
             }
-            if let match = loaded.first(where: { $0.id.caseInsensitiveCompare(preferredId) == .orderedSame }) {
+            if !SchoolDirectory.isDemoSchool(id: preferredId, name: preferredId),
+               let match = loaded.first(where: { $0.id.caseInsensitiveCompare(preferredId) == .orderedSame }) {
                 selectedId = match.id
             } else if loaded.count == 1 {
                 selectedId = loaded[0].id
