@@ -305,9 +305,77 @@ enum ParentRequestAPI {
         if let number = Int(no) { values.append(number) }
         Firestore.firestore().collection("Schools").document(schoolID)
             .collection("Parents").document(parentUid)
-            .updateData(["studentNos": FieldValue.arrayRemove(values)]) { error in
+            .updateData([
+                "studentNos": FieldValue.arrayRemove(values),
+                FieldPath(["studentLinks", no]): FieldValue.delete()
+            ]) { error in
                 done(error?.localizedDescription)
             }
+    }
+
+    enum StudentMatchKind {
+        case matched, mismatch, missing
+    }
+
+    struct StudentMatch {
+        let kind: StudentMatchKind
+        let realName: String
+        let realClass: String
+    }
+
+    static func loadStudents(schoolID: String, done: @escaping ([QueryDocumentSnapshot], String?) -> Void) {
+        Firestore.firestore().collection("Schools").document(schoolID)
+            .collection("Students")
+            .getDocuments { snap, error in
+                done(snap?.documents ?? [], error?.localizedDescription)
+            }
+    }
+
+    static func matchStudent(request: QueryDocumentSnapshot, students: [QueryDocumentSnapshot]) -> StudentMatch {
+        let data = request.data()
+        let studentNo = textValue(data["studentNo"])
+        guard let found = students.first(where: { sameStudentNo(studentNo, student: $0) }) else {
+            return StudentMatch(kind: .missing, realName: "", realClass: "")
+        }
+        let realName = textValue(found.data()["name"])
+        let realClass = textValue(found.data()["studentClass"])
+        let nameOk = normalizeName(textValue(data["studentName"])) == normalizeName(realName)
+        let classOk = normalizeClass(textValue(data["studentClass"])) == normalizeClass(realClass)
+        return StudentMatch(kind: nameOk && classOk ? .matched : .mismatch, realName: realName, realClass: realClass)
+    }
+
+    static func textValue(_ value: Any?) -> String {
+        if let text = value as? String { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let number = value as? NSNumber { return number.stringValue }
+        return ""
+    }
+
+    private static func sameStudentNo(_ requestNo: String, student: QueryDocumentSnapshot) -> Bool {
+        let want = stripATP(requestNo)
+        if want.isEmpty { return false }
+        if stripATP(student.documentID).caseInsensitiveCompare(want) == .orderedSame { return true }
+        return stripATP(textValue(student.data()["studentNo"])).caseInsensitiveCompare(want) == .orderedSame
+    }
+
+    private static func stripATP(_ value: String) -> String {
+        let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.uppercased().hasPrefix("ATP_") {
+            return String(clean.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return clean
+    }
+
+    private static func normalizeName(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(with: Locale(identifier: "tr_TR"))
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    }
+
+    private static func normalizeClass(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(with: Locale(identifier: "tr_TR"))
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "-", with: "")
     }
 
     static func statusLabel(_ status: String?) -> String {
@@ -564,11 +632,16 @@ struct PendingRequestsView: View {
 
 struct ParentRequestsAdminView: View {
     @State private var requests: [QueryDocumentSnapshot] = []
+    @State private var students: [QueryDocumentSnapshot] = []
+    @State private var studentsLoaded = false
     @State private var errorText = ""
     @State private var rejectTarget: QueryDocumentSnapshot?
     @State private var rejectReason = ""
+    @State private var approveTarget: QueryDocumentSnapshot?
+    @State private var approveMessage = ""
     @State private var alertText = ""
     @State private var showAlert = false
+    @State private var showApprove = false
 
     private var schoolID: String { UserDefaults.standard.string(forKey: "schoolID") ?? "" }
 
@@ -603,6 +676,19 @@ struct ParentRequestsAdminView: View {
             }
             Button("Vazgeç", role: .cancel) { rejectTarget = nil }
         }
+        .alert("Başvuru onaylansın mı?", isPresented: $showApprove) {
+            Button("Onayla") {
+                guard let target = approveTarget else { return }
+                ParentRequestAPI.approve(schoolID: schoolID, request: target) { error in
+                    if let error = error { alertText = error; showAlert = true }
+                    else { load() }
+                }
+                approveTarget = nil
+            }
+            Button("Vazgeç", role: .cancel) { approveTarget = nil }
+        } message: {
+            Text(approveMessage)
+        }
         .alert("Uyarı", isPresented: $showAlert) {
             Button("Tamam", role: .cancel) {}
         } message: {
@@ -612,13 +698,17 @@ struct ParentRequestsAdminView: View {
 
     private func requestRow(_ doc: QueryDocumentSnapshot) -> some View {
         let data = doc.data()
-        let phone = data["parentPhone"] as? String ?? ""
+        let phone = ParentRequestAPI.textValue(data["parentPhone"])
+        let match = studentsLoaded ? ParentRequestAPI.matchStudent(request: doc, students: students) : nil
         return VStack(alignment: .leading, spacing: 6) {
-            Text(data["parentName"] as? String ?? "").font(.headline)
+            Text(ParentRequestAPI.textValue(data["parentName"])).font(.headline)
             Text(phone)
-            Text(data["parentEmail"] as? String ?? "")
-            Text("\(data["studentName"] as? String ?? "") · \(data["studentClass"] as? String ?? "") · No: \(data["studentNo"] as? String ?? "")")
+            Text(ParentRequestAPI.textValue(data["parentEmail"]))
+            Text("\(ParentRequestAPI.textValue(data["studentName"])) · \(ParentRequestAPI.textValue(data["studentClass"])) · No: \(ParentRequestAPI.textValue(data["studentNo"]))")
             Text(ParentRequestAPI.dateLabel(data["createdAt"])).foregroundColor(.gray)
+            if let match = match {
+                matchBadge(match)
+            }
             HStack {
                 Button("Ara") { open("tel:\(phone.filter { $0.isNumber || $0 == "+" })") }
                 Button("WhatsApp") { openWhatsApp(phone) }
@@ -634,22 +724,58 @@ struct ParentRequestsAdminView: View {
         .padding(.vertical, 6)
     }
 
+    @ViewBuilder
+    private func matchBadge(_ match: ParentRequestAPI.StudentMatch) -> some View {
+        switch match.kind {
+        case .matched:
+            Text("Eşleşti")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color(hex: "#1E8E3E"))
+        case .mismatch:
+            Text("Uyuşmazlık")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color(hex: "#E37400"))
+            Text("Sistemde: \(match.realName) (\(match.realClass))")
+                .font(.system(size: 13))
+                .foregroundColor(Color(hex: "#E37400"))
+        case .missing:
+            Text("Öğrenci bulunamadı")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color(hex: "#D93025"))
+        }
+    }
+
     private func load() {
         ParentRequestAPI.loadPending(schoolID: schoolID) { docs, error in
             requests = docs
             errorText = error ?? ""
+            ParentRequestAPI.loadStudents(schoolID: schoolID) { studentDocs, studentError in
+                students = studentDocs
+                studentsLoaded = studentError == nil
+            }
         }
     }
 
     private func approve(_ doc: QueryDocumentSnapshot) {
-        ParentRequestAPI.approve(schoolID: schoolID, request: doc) { error in
-            if let error = error {
-                alertText = error
-                showAlert = true
-            } else {
-                load()
-            }
+        if !studentsLoaded {
+            alertText = "Öğrenci kayıtları yüklenemedi. Onaylamadan önce tekrar deneyin."
+            showAlert = true
+            return
         }
+        let match = ParentRequestAPI.matchStudent(request: doc, students: students)
+        if match.kind == .missing {
+            alertText = "Bu numarada kayıtlı öğrenci bulunamadı. Başvuruyu reddedebilirsiniz."
+            showAlert = true
+            return
+        }
+        let data = doc.data()
+        if match.kind == .mismatch {
+            approveMessage = "Başvurudaki bilgi sistemdeki kayıtla uyuşmuyor.\n\nSistemde: \(match.realName) (\(match.realClass))\nBaşvuruda: \(ParentRequestAPI.textValue(data["studentName"])) (\(ParentRequestAPI.textValue(data["studentClass"])))\n\nYine de onaylamak istiyor musunuz?"
+        } else {
+            approveMessage = "\(ParentRequestAPI.textValue(data["parentName"])) / \(ParentRequestAPI.textValue(data["studentName"]))"
+        }
+        approveTarget = doc
+        showApprove = true
     }
 
     private func open(_ url: String) {
