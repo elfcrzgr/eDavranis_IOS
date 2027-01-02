@@ -290,6 +290,8 @@ struct ParentLoginView: View {
         isLoading = false
         schoolID = cleanSchool
         savedEmail = email
+        userRole = "parent"
+        ParentPush.start()
         NotificationCenter.default.post(name: NSNotification.Name("ParentLoginSuccess"), object: nil)
     }
 }

@@ -802,6 +802,7 @@ struct ParentRequestForm: View {
                 savedSchool = school
                 savedEmail = email
                 userRole = "parent"
+                ParentPush.start()
                 NotificationCenter.default.post(name: NSNotification.Name("ParentLoginSuccess"), object: nil)
             } else {
                 onSubmitted?()
@@ -959,7 +960,10 @@ struct PendingRequestsView: View {
             .padding(20)
         }
         .background(Color(hex: "#F5F7FA"))
-        .onAppear(perform: load)
+        .onAppear {
+            ParentPush.start()
+            load()
+        }
     }
 
     private func requestCard(_ doc: QueryDocumentSnapshot) -> some View {

@@ -6,6 +6,8 @@ import FirebaseFirestore
 import FirebaseMessaging
 
 enum ParentPush {
+    private static var latestToken: String?
+
     static func show(body: String) {
         let content = UNMutableNotificationContent()
         content.title = "E-Davranış"
@@ -17,33 +19,67 @@ enum ParentPush {
 
     static func start() {
         guard UserDefaults.standard.string(forKey: "userRole") == "parent" else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
-            guard granted else { return }
-            DispatchQueue.main.async {
-                UIApplication.shared.registerForRemoteNotifications()
+        DispatchQueue.main.async {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
+                if let error = error {
+                    print("ParentPush: bildirim izni alınamadı: \(error.localizedDescription)")
+                }
+                if !granted {
+                    print("ParentPush: bildirim izni verilmedi")
+                }
+                DispatchQueue.main.async {
+                    UIApplication.shared.registerForRemoteNotifications()
+                    saveCurrentToken()
+                }
             }
         }
         saveCurrentToken()
     }
 
     static func saveCurrentToken() {
-        Messaging.messaging().token { token, _ in
-            guard let token else { return }
+        if let latestToken, !latestToken.isEmpty {
+            save(token: latestToken)
+        }
+        Messaging.messaging().token { token, error in
+            if let error = error {
+                print("ParentPush: FCM token alınamadı: \(error.localizedDescription)")
+                return
+            }
+            guard let token, !token.isEmpty else {
+                print("ParentPush: FCM token boş")
+                return
+            }
             save(token: token)
         }
     }
 
     static func save(token: String) {
-        guard UserDefaults.standard.string(forKey: "userRole") == "parent" else { return }
+        guard !token.isEmpty else { return }
+        latestToken = token
+        guard UserDefaults.standard.string(forKey: "userRole") == "parent" else {
+            print("ParentPush: token önbelleğe alındı, veli oturumu henüz hazır değil")
+            return
+        }
         let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
-        guard !schoolID.isEmpty, let uid = Auth.auth().currentUser?.uid, !token.isEmpty else { return }
+        guard !schoolID.isEmpty, let uid = Auth.auth().currentUser?.uid else {
+            print("ParentPush: token önbelleğe alındı, okul veya oturum henüz hazır değil")
+            return
+        }
+        // Pending parents may not have Parents/{uid} yet. Create is allowed when studentNos is absent.
+        // After approval the same merge only updates fcmToken, fcmTokens, and platform.
         Firestore.firestore().collection("Schools").document(schoolID)
             .collection("Parents").document(uid)
             .setData([
                 "fcmToken": token,
                 "fcmTokens": FieldValue.arrayUnion([token]),
                 "platform": "ios"
-            ], merge: true)
+            ], merge: true) { error in
+                if let error = error {
+                    print("ParentPush: token kaydedilemedi: \(error.localizedDescription)")
+                } else {
+                    print("ParentPush: token kaydedildi")
+                }
+            }
     }
 
     static func removeCurrentDeviceToken(schoolID: String, uid: String, done: @escaping () -> Void) {
@@ -62,8 +98,12 @@ enum ParentPush {
             return
         }
 
-        Messaging.messaging().token { token, _ in
-            guard let token, !token.isEmpty else {
+        Messaging.messaging().token { token, error in
+            if let error = error {
+                print("ParentPush: silinecek FCM token alınamadı: \(error.localizedDescription)")
+            }
+            let resolved = (token?.isEmpty == false ? token : latestToken) ?? ""
+            guard !resolved.isEmpty else {
                 finish()
                 return
             }
@@ -71,12 +111,17 @@ enum ParentPush {
                 .collection("Parents").document(uid)
             parent.getDocument { doc, _ in
                 var update: [String: Any] = [
-                    "fcmTokens": FieldValue.arrayRemove([token])
+                    "fcmTokens": FieldValue.arrayRemove([resolved])
                 ]
-                if doc?.data()?["fcmToken"] as? String == token {
+                if doc?.data()?["fcmToken"] as? String == resolved {
                     update["fcmToken"] = FieldValue.delete()
                 }
-                parent.updateData(update) { _ in finish() }
+                parent.updateData(update) { updateError in
+                    if let updateError = updateError {
+                        print("ParentPush: token silinemedi: \(updateError.localizedDescription)")
+                    }
+                    finish()
+                }
             }
         }
     }

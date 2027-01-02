@@ -23,6 +23,11 @@ class AppDelegate: NSObject, UIApplicationDelegate, MessagingDelegate, UNUserNot
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Messaging.messaging().apnsToken = deviceToken
+        ParentPush.saveCurrentToken()
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        print("ParentPush: APNs kaydı başarısız: \(error.localizedDescription)")
     }
 
     func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
@@ -54,6 +59,9 @@ struct eDavranisApp: App {
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
                 guncelleOgretmenAktivite()
+                if UserDefaults.standard.string(forKey: "userRole") == "parent" {
+                    ParentPush.saveCurrentToken()
+                }
             }
         }
     }
