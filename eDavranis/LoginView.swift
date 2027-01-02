@@ -8,6 +8,7 @@ struct LoginView: View {
     @AppStorage("isPremium") private var isPremium = false // Premium kontrolü
     
     @State private var password = ""
+    @State private var selectedSchool = ""
     @State private var isLoading = false
     @State private var errorMessage = ""
     @State private var showAlert = false
@@ -33,10 +34,7 @@ struct LoginView: View {
                     SecureField("Şifre", text: $password)
                         .modifier(LoginFieldStyle())
                     
-                    TextField("Okul Kodu", text: $schoolCode)
-                        .modifier(LoginFieldStyle())
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
+                    SchoolPickerField(selectedId: $selectedSchool, preferredId: schoolCode)
                 }
                 
                 // GİRİŞ YAP BUTONU
@@ -78,6 +76,9 @@ struct LoginView: View {
         }
         .background(AuthBackdrop(watermarkOpacity: 0.035))
         .preferredColorScheme(.light)
+        .onAppear {
+            if selectedSchool.isEmpty { selectedSchool = schoolCode }
+        }
         .alert(isPresented: $showAlert) {
             Alert(title: Text("Uyarı"), message: Text(errorMessage), dismissButton: .default(Text("Tamam")))
         }
@@ -94,18 +95,14 @@ struct LoginView: View {
     
     // MARK: - FONKSİYONLAR
     private func performLogin() {
-        guard !email.isEmpty, !password.isEmpty, !schoolCode.isEmpty else {
-            errorMessage = "Lütfen tüm alanları doldurun!"
+        let school = selectedSchool.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "")
+        guard !email.isEmpty, !password.isEmpty, !school.isEmpty else {
+            errorMessage = school.isEmpty ? "Lütfen bir okul seçin." : "Lütfen tüm alanları doldurun!"
             showAlert = true
             return
         }
-        schoolCode = schoolCode.lowercased()
-            .trimmingCharacters(in: .whitespaces)
-            .replacingOccurrences(of: "/", with: "")
-        guard !schoolCode.isEmpty else {
-            loginFailed()
-            return
-        }
+        schoolCode = school
         isLoading = true
 
         Auth.auth().signIn(withEmail: email, password: password) { result, error in
@@ -116,7 +113,7 @@ struct LoginView: View {
 
             // Bu kullanıcı bu okulun öğretmeni mi?
             Firestore.firestore()
-                .collection("Schools").document(schoolCode)
+                .collection("Schools").document(school)
                 .collection("Teachers").document(userEmail)
                 .getDocument(source: .server) { doc, _ in
                     guard doc?.exists == true else {
@@ -137,7 +134,7 @@ struct LoginView: View {
     }
     
     private func demoLogin() {
-        schoolCode = "demo-okul"
+        selectedSchool = "demo-okul"
         email = "demo@edavranis.com"
         password = "123456"
         performLogin()
