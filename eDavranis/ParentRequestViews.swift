@@ -24,6 +24,110 @@ enum KvkkText {
     """
 }
 
+struct SchoolOption: Identifiable, Hashable {
+    let id: String
+    let name: String
+}
+
+enum SchoolDirectory {
+    static func loadActive(done: @escaping ([SchoolOption], String?) -> Void) {
+        Firestore.firestore().collection("Schools").getDocuments { snap, error in
+            if let error = error {
+                DispatchQueue.main.async { done([], error.localizedDescription) }
+                return
+            }
+            let schools = (snap?.documents ?? []).compactMap { doc -> SchoolOption? in
+                let status = (doc.data()["status"] as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if status == "passive" || status == "inactive" { return nil }
+                let rawName = (doc.data()["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return SchoolOption(id: doc.documentID, name: rawName.isEmpty ? doc.documentID : rawName)
+            }
+            .sorted { $0.name.compare($1.name, locale: Locale(identifier: "tr_TR")) == .orderedAscending }
+            DispatchQueue.main.async { done(schools, nil) }
+        }
+    }
+}
+
+struct SchoolPickerField: View {
+    @Binding var selectedId: String
+    var preferredId: String
+    var locked: Bool = false
+
+    @State private var schools: [SchoolOption] = []
+    @State private var loading = true
+    @State private var errorText = ""
+
+    private var selectedName: String {
+        schools.first(where: { $0.id.caseInsensitiveCompare(selectedId) == .orderedSame })?.name
+            ?? (selectedId.isEmpty ? "" : selectedId)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if loading {
+                Text("Okullar yükleniyor...")
+                    .font(.system(size: 14))
+                    .foregroundColor(Color(hex: "#5F6368"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !errorText.isEmpty {
+                Text(errorText)
+                    .font(.system(size: 13))
+                    .foregroundColor(Color(hex: "#D93025"))
+                Button("Tekrar Dene", action: load)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Color(hex: "#1A73E8"))
+            } else {
+                Menu {
+                    ForEach(schools) { school in
+                        Button(school.name) { selectedId = school.id }
+                    }
+                } label: {
+                    HStack {
+                        Text(selectedName.isEmpty ? "Okul Seçin" : selectedName)
+                            .foregroundColor(selectedName.isEmpty ? Color(hex: "#5F6368") : Color(hex: "#202124"))
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(Color(hex: "#5F6368"))
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
+                }
+                .disabled(locked)
+            }
+        }
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        loading = true
+        errorText = ""
+        SchoolDirectory.loadActive { loaded, error in
+            loading = false
+            if let error = error {
+                errorText = error
+                schools = []
+                return
+            }
+            schools = loaded
+            if loaded.isEmpty {
+                errorText = "Aktif okul bulunamadı."
+                return
+            }
+            if let match = loaded.first(where: { $0.id.caseInsensitiveCompare(preferredId) == .orderedSame }) {
+                selectedId = match.id
+            } else if loaded.count == 1 {
+                selectedId = loaded[0].id
+            } else if locked, !preferredId.isEmpty, selectedId.isEmpty {
+                selectedId = preferredId
+            }
+        }
+    }
+}
+
 enum ParentRequestAPI {
     static let maxParents = "Bu öğrenciye en fazla 2 veli bağlanabilir. Yeni veli eklemek için önce mevcut bir veliyi kaldırın."
 
@@ -223,7 +327,7 @@ struct ParentRequestForm: View {
                 }
                 .toggleStyle(CheckboxToggleStyle())
 
-                field("Okul Kodu", text: $school, disabled: addStudent)
+                SchoolPickerField(selectedId: $school, preferredId: savedSchool, locked: addStudent)
                 field("Veli Ad Soyad", text: $parentName)
                 field("Veli Telefon", text: $parentPhone, keyboard: .phonePad)
                 field("E-posta", text: $email, disabled: addStudent, keyboard: .emailAddress)
@@ -305,7 +409,7 @@ struct ParentRequestForm: View {
         if !kvkkChecked {
             return show("Başvuru için KVKK Aydınlatma Metni'ni okuyup onaylamanız gerekir.")
         }
-        let cleanSchool = ParentRequestAPI.cleanSchool(school)
+        let cleanSchool = school.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "")
         let no = ParentRequestAPI.cleanStudentNo(studentNo)
         if cleanSchool.isEmpty || parentName.isEmpty || parentPhone.isEmpty || email.isEmpty
             || studentName.isEmpty || studentClass.isEmpty || no.isEmpty

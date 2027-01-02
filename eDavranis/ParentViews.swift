@@ -150,11 +150,11 @@ struct ParentLoginView: View {
                         .modifier(FieldStyle())
                     SecureField("Şifre", text: $password)
                         .modifier(FieldStyle())
-                    TextField("Okul Kodu", text: $school)
-                        .modifier(FieldStyle())
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+
+                SchoolPickerField(selectedId: $school, preferredId: schoolID)
 
                 Button(action: submit) {
                     Text(isLoading ? "BEKLEYİN..." : "GİRİŞ YAP")
@@ -206,7 +206,9 @@ struct ParentLoginView: View {
         }
         .background(AuthBackdrop(watermarkOpacity: 0.035))
         .preferredColorScheme(.light)
-        .onAppear { school = schoolID }
+        .onAppear {
+            if school.isEmpty { school = schoolID }
+        }
         .alert("Uyarı", isPresented: $showAlert) {
             Button("Tamam", role: .cancel) {}
         } message: {
@@ -221,8 +223,7 @@ struct ParentLoginView: View {
     }
 
     private var cleanSchool: String {
-        school.lowercased()
-            .trimmingCharacters(in: .whitespaces)
+        school.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "/", with: "")
     }
 
