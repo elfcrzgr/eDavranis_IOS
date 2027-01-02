@@ -633,10 +633,17 @@ struct ParentRequestForm: View {
             }
             .preferredColorScheme(.light)
         }
-        .alert("Uyarı", isPresented: $showAlert) {
-            Button("Tamam", role: .cancel) {}
-        } message: {
-            Text(message)
+        .overlay {
+            if showAlert {
+                AppCardDialog(
+                    tone: .info,
+                    title: "Uyarı",
+                    message: message,
+                    password: .constant(""),
+                    textValue: .constant(""),
+                    onPrimary: { showAlert = false }
+                )
+            }
         }
     }
 
@@ -959,38 +966,61 @@ struct ParentRequestsAdminView: View {
         .navigationTitle("Veli Başvuruları")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
-        .alert("Reddet", isPresented: Binding(
-            get: { rejectTarget != nil },
-            set: { if !$0 { rejectTarget = nil } }
-        )) {
-            TextField("İsteğe bağlı gerekçe", text: $rejectReason)
-            Button("Reddet", role: .destructive) {
-                guard let target = rejectTarget else { return }
-                ParentRequestAPI.reject(request: target, reason: rejectReason) { error in
-                    if let error = error { alertText = error; showAlert = true }
-                    else { load() }
-                }
-                rejectTarget = nil
+        .overlay {
+            if rejectTarget != nil {
+                AppCardDialog(
+                    tone: .destructive,
+                    title: "Başvuru reddedilsin mi?",
+                    message: "İsteğe bağlı gerekçe yazabilirsiniz.",
+                    primaryTitle: "Reddet",
+                    secondaryTitle: "Vazgeç",
+                    showsText: true,
+                    textPlaceholder: "İsteğe bağlı gerekçe",
+                    password: .constant(""),
+                    textValue: $rejectReason,
+                    onPrimary: {
+                        guard let target = rejectTarget else { return }
+                        ParentRequestAPI.reject(request: target, reason: rejectReason) { error in
+                            if let error = error { alertText = error; showAlert = true }
+                            else { load() }
+                        }
+                        rejectTarget = nil
+                    },
+                    onSecondary: { rejectTarget = nil }
+                )
+            } else if showApprove {
+                AppCardDialog(
+                    tone: .warning,
+                    title: "Başvuru onaylansın mı?",
+                    message: approveMessage,
+                    primaryTitle: "Onayla",
+                    secondaryTitle: "Vazgeç",
+                    password: .constant(""),
+                    textValue: .constant(""),
+                    onPrimary: {
+                        guard let target = approveTarget else { return }
+                        ParentRequestAPI.approve(schoolID: schoolID, request: target) { error in
+                            if let error = error { alertText = error; showAlert = true }
+                            else { load() }
+                        }
+                        approveTarget = nil
+                        showApprove = false
+                    },
+                    onSecondary: {
+                        approveTarget = nil
+                        showApprove = false
+                    }
+                )
+            } else if showAlert {
+                AppCardDialog(
+                    tone: .info,
+                    title: "Uyarı",
+                    message: alertText,
+                    password: .constant(""),
+                    textValue: .constant(""),
+                    onPrimary: { showAlert = false }
+                )
             }
-            Button("Vazgeç", role: .cancel) { rejectTarget = nil }
-        }
-        .alert("Başvuru onaylansın mı?", isPresented: $showApprove) {
-            Button("Onayla") {
-                guard let target = approveTarget else { return }
-                ParentRequestAPI.approve(schoolID: schoolID, request: target) { error in
-                    if let error = error { alertText = error; showAlert = true }
-                    else { load() }
-                }
-                approveTarget = nil
-            }
-            Button("Vazgeç", role: .cancel) { approveTarget = nil }
-        } message: {
-            Text(approveMessage)
-        }
-        .alert("Uyarı", isPresented: $showAlert) {
-            Button("Tamam", role: .cancel) {}
-        } message: {
-            Text(alertText)
         }
     }
 
@@ -1191,28 +1221,40 @@ private struct LinkedParentsSheet: View {
                 }
             }
             .onAppear(perform: load)
-            .alert("Veli kaldırılsın mı?", isPresented: Binding(
-                get: { pendingUnlink != nil },
-                set: { if !$0 { pendingUnlink = nil } }
-            )) {
-                Button("Kaldır", role: .destructive) {
-                    guard let target = pendingUnlink else { return }
-                    ParentRequestAPI.unlink(schoolID: schoolID, parentUid: target.documentID, studentNo: studentNo) { error in
-                        if let error = error {
-                            alertText = error
-                            showAlert = true
-                        } else {
-                            load()
-                        }
-                    }
-                    pendingUnlink = nil
+            .overlay {
+                if pendingUnlink != nil {
+                    AppCardDialog(
+                        tone: .destructive,
+                        title: "Veli kaldırılsın mı?",
+                        message: "Bu veli öğrenciden kaldırılacak.",
+                        primaryTitle: "Kaldır",
+                        secondaryTitle: "Vazgeç",
+                        password: .constant(""),
+                        textValue: .constant(""),
+                        onPrimary: {
+                            guard let target = pendingUnlink else { return }
+                            ParentRequestAPI.unlink(schoolID: schoolID, parentUid: target.documentID, studentNo: studentNo) { error in
+                                if let error = error {
+                                    alertText = error
+                                    showAlert = true
+                                } else {
+                                    load()
+                                }
+                            }
+                            pendingUnlink = nil
+                        },
+                        onSecondary: { pendingUnlink = nil }
+                    )
+                } else if showAlert {
+                    AppCardDialog(
+                        tone: .info,
+                        title: "Uyarı",
+                        message: alertText,
+                        password: .constant(""),
+                        textValue: .constant(""),
+                        onPrimary: { showAlert = false }
+                    )
                 }
-                Button("Vazgeç", role: .cancel) { pendingUnlink = nil }
-            }
-            .alert("Uyarı", isPresented: $showAlert) {
-                Button("Tamam", role: .cancel) {}
-            } message: {
-                Text(alertText)
             }
         }
         .preferredColorScheme(.light)

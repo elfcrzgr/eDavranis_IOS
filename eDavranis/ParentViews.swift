@@ -47,22 +47,37 @@ private func removeStudent(schoolID: String, studentNo: String, done: @escaping 
         }
 }
 
+private let requiresRecentLogin = appError("REQUIRES_RECENT_LOGIN")
+
 private func deleteParent(schoolID: String, done: @escaping (Error?) -> Void) {
     guard !schoolID.isEmpty, let user = Auth.auth().currentUser, let email = user.email else {
         return done(appError("Oturum bulunamadı."))
     }
-    // Firebase hesap silmek için yakın zamanda giriş ister
-    guard let last = user.metadata.lastSignInDate, Date().timeIntervalSince(last) < 240 else {
-        return done(appError("Güvenlik için çıkış yapıp tekrar giriş yapın, sonra hesabı silin."))
-    }
     let school = Firestore.firestore().collection("Schools").document(schoolID)
-    school.collection("Parents").document(user.uid).delete { error in
-        if let error = error { return done(error) }
-        // Aynı e-posta bu okulda öğretmense giriş hesabı silinmez
-        school.collection("Teachers").document(email).getDocument(source: .server) { doc, _ in
-            if doc?.exists == true { return done(nil) }
-            user.delete { done($0) }
-        }
+    school.collection("Parents").document(user.uid).delete { _ in
+        school.collection("ParentRequests")
+            .whereField("parentUid", isEqualTo: user.uid)
+            .getDocuments { snap, _ in
+                let batch = Firestore.firestore().batch()
+                snap?.documents.forEach { batch.deleteDocument($0.reference) }
+                let finishRequests = {
+                    school.collection("Teachers").document(email).getDocument(source: .server) { doc, _ in
+                        if doc?.exists == true { return done(nil) }
+                        user.delete { error in
+                            if let error = error as NSError?, error.code == AuthErrorCode.requiresRecentLogin.rawValue {
+                                done(requiresRecentLogin)
+                            } else {
+                                done(error)
+                            }
+                        }
+                    }
+                }
+                if snap?.documents.isEmpty == false {
+                    batch.commit { _ in finishRequests() }
+                } else {
+                    finishRequests()
+                }
+            }
     }
 }
 
@@ -209,10 +224,17 @@ struct ParentLoginView: View {
         .onAppear {
             if school.isEmpty { school = schoolID }
         }
-        .alert("Uyarı", isPresented: $showAlert) {
-            Button("Tamam", role: .cancel) {}
-        } message: {
-            Text(message)
+        .overlay {
+            if showAlert {
+                AppCardDialog(
+                    tone: .info,
+                    title: "Uyarı",
+                    message: message,
+                    password: .constant(""),
+                    textValue: .constant(""),
+                    onPrimary: { showAlert = false }
+                )
+            }
         }
     }
 
@@ -409,6 +431,9 @@ struct ParentView: View {
     @State private var askDelete = false
     @State private var message = ""
     @State private var showMessage = false
+    @State private var askPassword = false
+    @State private var deletePassword = ""
+    @State private var passwordError = ""
 
     private var current: String {
         model.studentNos.contains(selected) ? selected : (model.studentNos.first ?? "")
@@ -475,35 +500,106 @@ struct ParentView: View {
                 ParentRequestForm(addStudent: true)
             }
         }
-        .alert(removeTitle, isPresented: $askRemove) {
-            Button("Kaldır", role: .destructive) {
-                let studentNo = current
-                removeStudent(schoolID: schoolID, studentNo: studentNo) { error in
-                    if let error = error {
-                        message = error.localizedDescription
-                        showMessage = true
-                    } else {
-                        selected = model.studentNos.first(where: { $0 != studentNo }) ?? ""
+        .overlay {
+            if askRemove {
+                AppCardDialog(
+                    tone: .destructive,
+                    title: removeTitle,
+                    message: "Öğrencinin bilgileri ve bildirimleri bu hesapta artık görünmeyecek. Tekrar eklemek için yeni bir başvuru gerekir.",
+                    primaryTitle: "Kaldır",
+                    secondaryTitle: "Vazgeç",
+                    password: .constant(""),
+                    textValue: .constant(""),
+                    onPrimary: {
+                        askRemove = false
+                        let studentNo = current
+                        removeStudent(schoolID: schoolID, studentNo: studentNo) { error in
+                            if let error = error {
+                                message = error.localizedDescription
+                                showMessage = true
+                            } else {
+                                selected = model.studentNos.first(where: { $0 != studentNo }) ?? ""
+                            }
+                        }
+                    },
+                    onSecondary: { askRemove = false }
+                )
+            } else if askDelete {
+                AppCardDialog(
+                    tone: .destructive,
+                    title: "Hesabınız kalıcı olarak silinsin mi?",
+                    message: "Bu işlem geri alınamaz.",
+                    primaryTitle: "Sil",
+                    secondaryTitle: "İptal",
+                    password: .constant(""),
+                    textValue: .constant(""),
+                    onPrimary: {
+                        askDelete = false
+                        startDeleteAccount()
+                    },
+                    onSecondary: { askDelete = false }
+                )
+            } else if askPassword {
+                AppCardDialog(
+                    tone: .warning,
+                    title: "Güvenlik Doğrulaması",
+                    message: "Hesabınızı silmek için şifrenizi girin",
+                    primaryTitle: "Doğrula",
+                    secondaryTitle: "Vazgeç",
+                    showsPassword: true,
+                    password: $deletePassword,
+                    textValue: .constant(""),
+                    errorText: passwordError,
+                    onPrimary: reauthenticateAndDelete,
+                    onSecondary: {
+                        askPassword = false
+                        deletePassword = ""
+                        passwordError = ""
                     }
-                }
+                )
+            } else if showMessage {
+                AppCardDialog(
+                    tone: .info,
+                    title: "Uyarı",
+                    message: message,
+                    password: .constant(""),
+                    textValue: .constant(""),
+                    onPrimary: { showMessage = false }
+                )
             }
-            Button("Vazgeç", role: .cancel) {}
-        } message: {
-            Text("Öğrencinin bilgileri ve bildirimleri bu hesapta artık görünmeyecek. Tekrar eklemek için yeni bir başvuru gerekir.")
         }
-        .alert("Hesabınız kalıcı olarak silinsin mi?", isPresented: $askDelete) {
-            Button("Sil", role: .destructive) {
-                deleteParent(schoolID: schoolID) { error in
-                    if let error = error { message = error.localizedDescription; showMessage = true }
-                    else { logout() }
-                }
+    }
+
+    private func startDeleteAccount() {
+        deleteParent(schoolID: schoolID) { error in
+            if error?.localizedDescription == "REQUIRES_RECENT_LOGIN" {
+                deletePassword = ""
+                passwordError = ""
+                askPassword = true
+            } else if let error = error {
+                message = error.localizedDescription
+                showMessage = true
+            } else {
+                logout()
             }
-            Button("İptal", role: .cancel) {}
         }
-        .alert("Uyarı", isPresented: $showMessage) {
-            Button("Tamam", role: .cancel) {}
-        } message: {
-            Text(message)
+    }
+
+    private func reauthenticateAndDelete() {
+        guard let user = Auth.auth().currentUser, let email = user.email, !deletePassword.isEmpty else {
+            passwordError = "Şifre hatalı, lütfen tekrar deneyin."
+            return
+        }
+        let credential = EmailAuthProvider.credential(withEmail: email, password: deletePassword)
+        user.reauthenticate(with: credential) { _, error in
+            if error != nil {
+                passwordError = "Şifre hatalı, lütfen tekrar deneyin."
+                return
+            }
+            askPassword = false
+            deletePassword = ""
+            passwordError = ""
+            startDeleteAccount()
         }
     }
 
