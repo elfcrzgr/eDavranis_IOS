@@ -66,6 +66,7 @@ enum KvkkText {
 struct SchoolOption: Identifiable, Hashable {
     let id: String
     let name: String
+    let classes: [String]
 }
 
 enum SchoolDirectory {
@@ -96,7 +97,11 @@ enum SchoolDirectory {
             if isDemoSchool(id: doc.documentID, name: rawName) || isDemoSchool(id: doc.documentID, name: shortName) {
                 return nil
             }
-            return SchoolOption(id: doc.documentID, name: displayName(shortName: shortName, name: rawName, id: doc.documentID))
+            return SchoolOption(
+                id: doc.documentID,
+                name: displayName(shortName: shortName, name: rawName, id: doc.documentID),
+                classes: readClasses(doc.data()["classes"])
+            )
         }
         .sorted { $0.name.compare($1.name, locale: Locale(identifier: "tr_TR")) == .orderedAscending }
     }
@@ -114,6 +119,18 @@ enum SchoolDirectory {
         return shortened.isEmpty ? base : shortened
     }
 
+    static func readClasses(_ raw: Any?) -> [String] {
+        let values = (raw as? [Any] ?? []).compactMap { item -> String? in
+            let text = String(describing: item).trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty || text == "nil" ? nil : text
+        }
+        var unique: [String] = []
+        for value in values where !unique.contains(value) {
+            unique.append(value)
+        }
+        return unique.sorted { $0.compare($1, locale: Locale(identifier: "tr_TR")) == .orderedAscending }
+    }
+
     static func isDemoSchool(id: String, name: String) -> Bool {
         let cleanId = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -128,6 +145,7 @@ struct SchoolPickerField: View {
     @Binding var selectedId: String
     var preferredId: String
     var locked: Bool = false
+    var onSchoolChange: ((SchoolOption?) -> Void)? = nil
 
     @State private var schools: [SchoolOption] = []
     @State private var loading = true
@@ -155,7 +173,10 @@ struct SchoolPickerField: View {
             } else {
                 Menu {
                     ForEach(schools) { school in
-                        Button(school.name) { selectedId = school.id }
+                        Button(school.name) {
+                            selectedId = school.id
+                            onSchoolChange?(school)
+                        }
                     }
                 } label: {
                     HStack {
@@ -204,6 +225,7 @@ struct SchoolPickerField: View {
             } else if locked, !preferredId.isEmpty, selectedId.isEmpty {
                 selectedId = preferredId
             }
+            onSchoolChange?(loaded.first(where: { $0.id.caseInsensitiveCompare(selectedId) == .orderedSame }))
         }
     }
 }
@@ -469,8 +491,7 @@ struct ParentRequestForm: View {
     @State private var password = ""
     @State private var studentName = ""
     @State private var studentClass = ""
-    @State private var grade = ""
-    @State private var branch = ""
+    @State private var classOptions: [String] = []
     @State private var studentNo = ""
     @State private var kvkkChecked = false
     @State private var showKvkk = false
@@ -499,7 +520,10 @@ struct ParentRequestForm: View {
                 }
                 .toggleStyle(CheckboxToggleStyle())
 
-                SchoolPickerField(selectedId: $school, preferredId: savedSchool, locked: addStudent)
+                SchoolPickerField(selectedId: $school, preferredId: savedSchool, locked: addStudent) { option in
+                    classOptions = option?.classes ?? []
+                    studentClass = ""
+                }
                 field("Veli Ad Soyad", text: $parentName)
                 TextField("0(5XX) XXX XX XX", text: $parentPhone)
                     .keyboardType(.phonePad)
@@ -514,7 +538,7 @@ struct ParentRequestForm: View {
                         .modifier(RequestFieldStyle())
                 }
                 field("Öğrenci Adı", text: $studentName)
-                classPickers
+                classField
                 field("Öğrenci Numarası", text: $studentNo, keyboard: .numberPad)
 
                 Button(action: submit) {
@@ -574,37 +598,35 @@ struct ParentRequestForm: View {
         }
     }
 
-    private var classPickers: some View {
-        HStack(spacing: 8) {
-            pickerMenu(title: grade.isEmpty ? "Sınıf" : grade, options: Self.grades, selection: $grade)
-            pickerMenu(title: branch.isEmpty ? "Şube" : branch, options: Self.branches, selection: $branch)
+    @ViewBuilder
+    private var classField: some View {
+        if classOptions.isEmpty {
+            TextField("Örn: 9-G veya ATP 12-A", text: $studentClass)
+                .lineLimit(1)
+                .modifier(RequestFieldStyle())
+        } else {
+            Menu {
+                ForEach(classOptions, id: \.self) { option in
+                    Button(option) { studentClass = option }
+                }
+            } label: {
+                HStack {
+                    Text(studentClass.isEmpty ? "Sınıf Seçin" : studentClass)
+                        .foregroundColor(studentClass.isEmpty ? Color(hex: "#5F6368") : Color(hex: "#202124"))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Color(hex: "#5F6368"))
+                }
+                .padding(12)
+                .background(Color.white)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
+                .cornerRadius(12)
+            }
         }
     }
-
-    private func pickerMenu(title: String, options: [String], selection: Binding<String>) -> some View {
-        Menu {
-            ForEach(options, id: \.self) { option in
-                Button(option) { selection.wrappedValue = option }
-            }
-        } label: {
-            HStack {
-                Text(title)
-                    .foregroundColor(selection.wrappedValue.isEmpty ? Color(hex: "#5F6368") : Color(hex: "#202124"))
-                    .lineLimit(1)
-                Spacer()
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Color(hex: "#5F6368"))
-            }
-            .padding(12)
-            .background(Color.white)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
-            .cornerRadius(12)
-        }
-    }
-
-    private static let grades = ["9", "10", "11", "12", "1", "2", "3", "4", "5", "6", "7", "8"]
-    private static let branches = ["A", "B", "C", "Ç", "D", "E", "F", "G", "H", "I", "İ", "J", "K", "L", "M", "N", "O", "Ö", "P", "R", "S", "Ş", "T", "U", "Ü", "V", "Y", "Z"]
 
     private func field(_ title: String, text: Binding<String>, disabled: Bool = false, keyboard: UIKeyboardType = .default) -> some View {
         TextField(title, text: text)
@@ -621,7 +643,7 @@ struct ParentRequestForm: View {
         }
         let cleanSchool = school.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "")
         let no = ParentRequestAPI.cleanStudentNo(studentNo)
-        studentClass = grade.isEmpty || branch.isEmpty ? "" : "\(grade)-\(branch)"
+        studentClass = studentClass.trimmingCharacters(in: .whitespacesAndNewlines)
         if !PhoneFormat.isValidMobile(parentPhone) {
             return show("Lütfen geçerli bir cep telefonu girin (örn: 0(533) 919 16 00).")
         }
