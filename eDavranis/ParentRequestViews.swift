@@ -31,24 +31,48 @@ struct SchoolOption: Identifiable, Hashable {
 
 enum SchoolDirectory {
     static func loadActive(done: @escaping ([SchoolOption], String?) -> Void) {
-        Firestore.firestore().collection("Schools").getDocuments { snap, error in
-            if let error = error {
-                DispatchQueue.main.async { done([], error.localizedDescription) }
+        Firestore.firestore().collection("PublicSchools").getDocuments { snap, error in
+            if error == nil, let docs = snap?.documents, !docs.isEmpty {
+                DispatchQueue.main.async { done(parse(docs), nil) }
                 return
             }
-            let schools = (snap?.documents ?? []).compactMap { doc -> SchoolOption? in
-                let status = (doc.data()["status"] as? String ?? "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .lowercased()
-                if status == "passive" || status == "inactive" { return nil }
-                let rawName = (doc.data()["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let name = rawName.isEmpty ? doc.documentID : rawName
-                if SchoolDirectory.isDemoSchool(id: doc.documentID, name: name) { return nil }
-                return SchoolOption(id: doc.documentID, name: name)
+            Firestore.firestore().collection("Schools").getDocuments { fallback, fallbackError in
+                if fallbackError != nil || fallback == nil {
+                    DispatchQueue.main.async { done([], "Okullar yüklenemedi.") }
+                    return
+                }
+                DispatchQueue.main.async { done(parse(fallback?.documents ?? []), nil) }
             }
-            .sorted { $0.name.compare($1.name, locale: Locale(identifier: "tr_TR")) == .orderedAscending }
-            DispatchQueue.main.async { done(schools, nil) }
         }
+    }
+
+    private static func parse(_ docs: [QueryDocumentSnapshot]) -> [SchoolOption] {
+        docs.compactMap { doc -> SchoolOption? in
+            let status = (doc.data()["status"] as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if status == "passive" || status == "inactive" { return nil }
+            let rawName = (doc.data()["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let shortName = (doc.data()["shortName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if isDemoSchool(id: doc.documentID, name: rawName) || isDemoSchool(id: doc.documentID, name: shortName) {
+                return nil
+            }
+            return SchoolOption(id: doc.documentID, name: displayName(shortName: shortName, name: rawName, id: doc.documentID))
+        }
+        .sorted { $0.name.compare($1.name, locale: Locale(identifier: "tr_TR")) == .orderedAscending }
+    }
+
+    static func displayName(shortName: String, name: String, id: String) -> String {
+        if !shortName.isEmpty { return shortName }
+        let base = name.isEmpty ? id : name
+        let locale = Locale(identifier: "tr_TR")
+        guard let range = base.range(of: "Mesleki ve Teknik Anadolu Lisesi", options: [.caseInsensitive], locale: locale) else {
+            return base
+        }
+        let shortened = base.replacingCharacters(in: range, with: "MTAL")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return shortened.isEmpty ? base : shortened
     }
 
     static func isDemoSchool(id: String, name: String) -> Bool {
@@ -98,6 +122,8 @@ struct SchoolPickerField: View {
                     HStack {
                         Text(selectedName.isEmpty ? "Okul Seçin" : selectedName)
                             .foregroundColor(selectedName.isEmpty ? Color(hex: "#5F6368") : Color(hex: "#202124"))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                         Spacer()
                         Image(systemName: "chevron.down")
                             .font(.system(size: 13, weight: .semibold))
