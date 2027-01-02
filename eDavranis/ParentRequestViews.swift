@@ -786,44 +786,138 @@ struct PendingRequestsView: View {
         return "Yeni bir öğrenci için başvuru gönderebilirsiniz."
     }
 
+    private var iconName: String {
+        if hasPending { return "clock.fill" }
+        if hasRejected { return "exclamationmark.circle.fill" }
+        return "person.fill"
+    }
+
+    private var iconTint: Color {
+        if hasPending { return Color(hex: "#D97706") }
+        if hasRejected { return Color(hex: "#DC2626") }
+        return Color(hex: "#16A34A")
+    }
+
+    private var iconBackground: Color {
+        if hasPending { return Color(hex: "#FEF3C7") }
+        if hasRejected { return Color(hex: "#FEE2E2") }
+        return Color(hex: "#DCFCE7")
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(iconBackground)
+                        .frame(width: 56, height: 56)
+                    Image(systemName: iconName)
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundColor(iconTint)
+                }
+                .padding(.top, 4)
+
                 Text(heading)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(Color(hex: "#202124"))
+                    .multilineTextAlignment(.center)
                 Text(subtitle)
                     .font(.system(size: 14))
                     .foregroundColor(Color(hex: "#5F6368"))
+                    .multilineTextAlignment(.center)
+
                 if !errorText.isEmpty {
-                    Text(errorText).foregroundColor(.red)
-                } else if visibleRequests.isEmpty {
-                    Text("Gösterilecek başvuru yok.").foregroundColor(Color(hex: "#5F6368"))
+                    Text(errorText)
+                        .foregroundColor(Color(hex: "#DC2626"))
+                        .multilineTextAlignment(.center)
                 } else {
                     ForEach(visibleRequests, id: \.documentID) { doc in
-                        let data = doc.data()
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("\(ParentRequestAPI.textValue(data["studentName"])) · \(ParentRequestAPI.textValue(data["studentClass"])) · No: \(ParentRequestAPI.textValue(data["studentNo"]))")
-                                .font(.system(size: 15, weight: .semibold))
-                            Text(ParentRequestAPI.statusLabel(data["status"] as? String))
-                                .foregroundColor(Color(hex: "#5F6368"))
-                            if data["status"] as? String == "rejected",
-                               let reason = data["rejectReason"] as? String, !reason.isEmpty {
-                                Text(reason).foregroundColor(Color(hex: "#D93025"))
-                            }
-                        }
-                        .padding(.vertical, 6)
+                        requestCard(doc)
                     }
                 }
-                Button("Yenile", action: load)
-                Button(hasPending ? "Başka öğrenci başvurusu" : "Öğrenci başvurusu yap", action: onAddStudent)
-                Button("Çıkış yap", action: onLogout)
-                    .foregroundColor(Color(hex: "#D93025"))
+
+                Button(action: onAddStudent) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus")
+                        Text(hasPending ? "Başka Öğrenci Başvurusu" : "Öğrenci Başvurusu Yap")
+                    }
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Color(hex: "#66BB6A"))
+                    .cornerRadius(12)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: load) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.clockwise")
+                        Text("Durumu Yenile")
+                    }
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(Color(hex: "#334155"))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(Color(hex: "#F1F5F9"))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#CBD5E1"), lineWidth: 1.5))
+                    .cornerRadius(12)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onLogout) {
+                    Text("Çıkış Yap")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(Color(hex: "#DC2626"))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(Color(hex: "#FEF2F2"))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#FCA5A5"), lineWidth: 1))
+                        .cornerRadius(12)
+                }
+                .buttonStyle(.plain)
             }
+            .padding(22)
+            .frame(maxWidth: .infinity)
+            .background(Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: "#E5E7EB"), lineWidth: 1))
+            .cornerRadius(18)
+            .shadow(color: Color.black.opacity(0.04), radius: 8, y: 2)
             .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Color(hex: "#F5F7FA"))
         .onAppear(perform: load)
+    }
+
+    private func requestCard(_ doc: QueryDocumentSnapshot) -> some View {
+        let data = doc.data()
+        let rejected = (data["status"] as? String) == "rejected"
+        let reason = data["rejectReason"] as? String ?? ""
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(ParentRequestAPI.textValue(data["studentName"]))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(Color(hex: "#202124"))
+            Text("\(ParentRequestAPI.textValue(data["studentClass"]))  ·  No: \(ParentRequestAPI.textValue(data["studentNo"]))")
+                .font(.system(size: 13))
+                .foregroundColor(Color(hex: "#5F6368"))
+            Text(rejected ? "Reddedildi" : "Onay bekleniyor")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(rejected ? Color(hex: "#DC2626") : Color(hex: "#D97706"))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(rejected ? Color(hex: "#FEE2E2") : Color(hex: "#FEF3C7"))
+                .cornerRadius(10)
+            if rejected, !reason.isEmpty {
+                Text(reason)
+                    .font(.system(size: 13))
+                    .foregroundColor(Color(hex: "#DC2626"))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(hex: "#F8FAFC"))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#E5E7EB"), lineWidth: 1))
+        .cornerRadius(12)
     }
 
     private func load() {
