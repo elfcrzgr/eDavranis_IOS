@@ -3,6 +3,45 @@ import UIKit
 import FirebaseAuth
 import FirebaseFirestore
 
+enum PhoneFormat {
+    static func digits(_ raw: String) -> String {
+        var digits = raw.filter(\.isNumber)
+        if digits.hasPrefix("90"), digits.count >= 12 {
+            digits = String(digits.dropFirst(2))
+        }
+        if digits.hasPrefix("5") {
+            digits = "0" + digits
+        }
+        if digits.count > 11 {
+            digits = String(digits.prefix(11))
+        }
+        return digits
+    }
+
+    static func display(_ raw: String) -> String {
+        let digits = digits(raw)
+        var out = ""
+        for (index, char) in digits.enumerated() {
+            if index == 1 { out.append("(") }
+            if index == 4 { out.append(") ") }
+            if index == 7 || index == 9 { out.append(" ") }
+            out.append(char)
+        }
+        return out
+    }
+
+    static func isValidMobile(_ raw: String) -> Bool {
+        let digits = digits(raw)
+        return digits.count == 11 && digits.hasPrefix("05")
+    }
+
+    static func whatsappDigits(_ raw: String) -> String {
+        let digits = digits(raw)
+        if digits.hasPrefix("0") { return "90" + digits.dropFirst() }
+        return digits
+    }
+}
+
 enum KvkkText {
     static let version = "2027-01-v1"
     static let body = """
@@ -229,9 +268,12 @@ enum ParentRequestAPI {
         guard let adminEmail = Auth.auth().currentUser?.email else { return done("Onaylanamadı.") }
         let data = request.data()
         let parentUid = data["parentUid"] as? String ?? ""
-        let studentNo = cleanStudentNo(data["studentNo"] as? String ?? "")
-        guard !parentUid.isEmpty, !studentNo.isEmpty else { return done("Başvuru eksik.") }
-        linkedParents(schoolID: schoolID, studentNo: studentNo) { docs, error in
+        let requestNo = cleanStudentNo(textValue(data["studentNo"]))
+        guard !parentUid.isEmpty, !requestNo.isEmpty else { return done("Başvuru eksik.") }
+        loadStudents(schoolID: schoolID) { students, studentError in
+            if let studentError = studentError { return done(studentError) }
+            let studentNo = canonicalStudentNo(requestNo: requestNo, students: students)
+            linkedParents(schoolID: schoolID, studentNo: studentNo, extraNo: requestNo) { docs, error in
             if let error = error { return done(error) }
             let others = docs.filter { $0.documentID != parentUid }.count
             if others >= 2 { return done(maxParents) }
@@ -262,6 +304,7 @@ enum ParentRequestAPI {
                 ]
             ], forDocument: parentRef, merge: true)
             batch.commit { error in done(error?.localizedDescription) }
+            }
         }
     }
 
@@ -276,10 +319,28 @@ enum ParentRequestAPI {
         ]) { error in done(error?.localizedDescription) }
     }
 
-    static func linkedParents(schoolID: String, studentNo: String, done: @escaping ([QueryDocumentSnapshot], String?) -> Void) {
-        let no = cleanStudentNo(studentNo)
-        var lookups: [Any] = [no]
-        if let number = Int(no) { lookups.append(number) }
+    static func canonicalStudentNo(requestNo: String, students: [QueryDocumentSnapshot]) -> String {
+        guard let found = students.first(where: { sameStudentNo(requestNo, student: $0) }) else {
+            return cleanStudentNo(requestNo)
+        }
+        let stored = textValue(found.data()["studentNo"])
+        return stored.isEmpty ? found.documentID : stored
+    }
+
+    static func linkedParents(schoolID: String, studentNo: String, extraNo: String = "", done: @escaping ([QueryDocumentSnapshot], String?) -> Void) {
+        var forms: [String] = []
+        for raw in [studentNo, extraNo] {
+            let no = cleanStudentNo(raw)
+            let stripped = stripATP(no)
+            for form in [no, stripped, stripped.isEmpty ? "" : "ATP_" + stripped] where !form.isEmpty && !forms.contains(form) {
+                forms.append(form)
+            }
+        }
+        var lookups: [Any] = []
+        for form in forms {
+            lookups.append(form)
+            if let number = Int(form) { lookups.append(number) }
+        }
         let group = DispatchGroup()
         var found: [String: QueryDocumentSnapshot] = [:]
         var firstError: String?
@@ -408,6 +469,8 @@ struct ParentRequestForm: View {
     @State private var password = ""
     @State private var studentName = ""
     @State private var studentClass = ""
+    @State private var grade = ""
+    @State private var branch = ""
     @State private var studentNo = ""
     @State private var kvkkChecked = false
     @State private var showKvkk = false
@@ -438,14 +501,20 @@ struct ParentRequestForm: View {
 
                 SchoolPickerField(selectedId: $school, preferredId: savedSchool, locked: addStudent)
                 field("Veli Ad Soyad", text: $parentName)
-                field("Veli Telefon", text: $parentPhone, keyboard: .phonePad)
+                TextField("0(5XX) XXX XX XX", text: $parentPhone)
+                    .keyboardType(.phonePad)
+                    .modifier(RequestFieldStyle())
+                    .onChange(of: parentPhone) { _, newValue in
+                        let formatted = PhoneFormat.display(newValue)
+                        if formatted != newValue { parentPhone = formatted }
+                    }
                 field("E-posta", text: $email, disabled: addStudent, keyboard: .emailAddress)
                 if !addStudent {
                     SecureField("Şifre", text: $password)
                         .modifier(RequestFieldStyle())
                 }
                 field("Öğrenci Adı", text: $studentName)
-                field("Sınıfı", text: $studentClass)
+                classPickers
                 field("Öğrenci Numarası", text: $studentNo, keyboard: .numberPad)
 
                 Button(action: submit) {
@@ -505,6 +574,38 @@ struct ParentRequestForm: View {
         }
     }
 
+    private var classPickers: some View {
+        HStack(spacing: 8) {
+            pickerMenu(title: grade.isEmpty ? "Sınıf" : grade, options: Self.grades, selection: $grade)
+            pickerMenu(title: branch.isEmpty ? "Şube" : branch, options: Self.branches, selection: $branch)
+        }
+    }
+
+    private func pickerMenu(title: String, options: [String], selection: Binding<String>) -> some View {
+        Menu {
+            ForEach(options, id: \.self) { option in
+                Button(option) { selection.wrappedValue = option }
+            }
+        } label: {
+            HStack {
+                Text(title)
+                    .foregroundColor(selection.wrappedValue.isEmpty ? Color(hex: "#5F6368") : Color(hex: "#202124"))
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Color(hex: "#5F6368"))
+            }
+            .padding(12)
+            .background(Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
+            .cornerRadius(12)
+        }
+    }
+
+    private static let grades = ["9", "10", "11", "12", "1", "2", "3", "4", "5", "6", "7", "8"]
+    private static let branches = ["A", "B", "C", "Ç", "D", "E", "F", "G", "H", "I", "İ", "J", "K", "L", "M", "N", "O", "Ö", "P", "R", "S", "Ş", "T", "U", "Ü", "V", "Y", "Z"]
+
     private func field(_ title: String, text: Binding<String>, disabled: Bool = false, keyboard: UIKeyboardType = .default) -> some View {
         TextField(title, text: text)
             .keyboardType(keyboard)
@@ -520,6 +621,11 @@ struct ParentRequestForm: View {
         }
         let cleanSchool = school.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "")
         let no = ParentRequestAPI.cleanStudentNo(studentNo)
+        studentClass = grade.isEmpty || branch.isEmpty ? "" : "\(grade)-\(branch)"
+        if !PhoneFormat.isValidMobile(parentPhone) {
+            return show("Lütfen geçerli bir cep telefonu girin (örn: 0(533) 919 16 00).")
+        }
+        parentPhone = PhoneFormat.display(parentPhone)
         if cleanSchool.isEmpty || parentName.isEmpty || parentPhone.isEmpty || email.isEmpty
             || studentName.isEmpty || studentClass.isEmpty || no.isEmpty
             || (!addStudent && password.isEmpty) {
@@ -710,8 +816,8 @@ struct ParentRequestsAdminView: View {
                 matchBadge(match)
             }
             HStack {
-                Button("Ara") { open("tel:\(phone.filter { $0.isNumber || $0 == "+" })") }
-                Button("WhatsApp") { openWhatsApp(phone) }
+                Button("Ara") { open("tel:\(PhoneFormat.digits(phone))") }
+                Button("WhatsApp") { openWhatsApp(phone, request: doc, match: match) }
                 Button("Onayla") { approve(doc) }
                 Button("Reddet") {
                     rejectReason = ""
@@ -783,10 +889,18 @@ struct ParentRequestsAdminView: View {
         UIApplication.shared.open(link)
     }
 
-    private func openWhatsApp(_ phone: String) {
-        var digits = phone.filter(\.isNumber)
-        if digits.hasPrefix("0") { digits = "90" + digits.dropFirst() }
-        open("https://wa.me/\(digits)")
+    private func openWhatsApp(_ phone: String, request: QueryDocumentSnapshot, match: ParentRequestAPI.StudentMatch?) {
+        let digits = PhoneFormat.whatsappDigits(phone)
+        if digits.isEmpty { return }
+        let data = request.data()
+        let studentName = (match?.realName.isEmpty == false) ? (match?.realName ?? "") : ParentRequestAPI.textValue(data["studentName"])
+        let studentNo = ParentRequestAPI.textValue(data["studentNo"])
+        let message = "Merhaba, eDavranış uygulaması için \(studentName) (\(studentNo)) adına veli kayıt başvurusu geldi. Bu başvuruyu siz mi yaptınız? (Evet / Hayır)"
+        var components = URLComponents(string: "https://wa.me/\(digits)")
+        components?.queryItems = [URLQueryItem(name: "text", value: message)]
+        if let url = components?.url {
+            UIApplication.shared.open(url)
+        }
     }
 }
 
