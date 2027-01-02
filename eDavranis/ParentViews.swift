@@ -96,10 +96,10 @@ struct RootLoginView: View {
                             Image("edavranis_logo")
                                 .resizable()
                                 .scaledToFit()
-                                .frame(width: 140, height: 140)
+                                .frame(width: 182, height: 182)
                         } else {
                             Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 90))
+                                .font(.system(size: 117))
                                 .foregroundColor(Color(hex: "#66BB6A"))
                         }
 
