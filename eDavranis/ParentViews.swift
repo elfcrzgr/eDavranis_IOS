@@ -435,6 +435,7 @@ struct ParentView: View {
                 if current.isEmpty {
                     PendingRequestsView(
                         schoolID: schoolID,
+                        linkedStudentNos: model.studentNos,
                         onAddStudent: { askAdd = true },
                         onLogout: logout
                     )

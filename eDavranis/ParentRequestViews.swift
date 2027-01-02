@@ -392,8 +392,50 @@ enum ParentRequestAPI {
                 "studentNos": FieldValue.arrayRemove(values),
                 FieldPath(["studentLinks", no]): FieldValue.delete()
             ]) { error in
-                done(error?.localizedDescription)
+                let unlinkError = error?.localizedDescription
+                deleteMatchingRequests(schoolID: schoolID, parentUid: parentUid, studentNo: no) { deleteError in
+                    done(unlinkError ?? deleteError)
+                }
             }
+    }
+
+    static func sameStudentKey(_ left: String, _ right: String) -> Bool {
+        let a = stripATP(cleanStudentNo(left))
+        let b = stripATP(cleanStudentNo(right))
+        return !a.isEmpty && a.caseInsensitiveCompare(b) == .orderedSame
+    }
+
+    static func requestMatchesStudent(_ data: [String: Any], studentNo: String) -> Bool {
+        if sameStudentKey(textValue(data["studentNo"]), studentNo) { return true }
+        return sameStudentKey(textValue(data["requestedStudentNo"]), studentNo)
+    }
+
+    private static func deleteMatchingRequests(schoolID: String, parentUid: String, studentNo: String, done: @escaping (String?) -> Void) {
+        let collection = Firestore.firestore().collection("Schools").document(schoolID).collection("ParentRequests")
+        collection.whereField("parentUid", isEqualTo: parentUid).getDocuments { snap, error in
+            if let error = error {
+                done(error.localizedDescription)
+                return
+            }
+            let stripped = stripATP(studentNo)
+            let ids = [
+                "\(parentUid)_\(studentNo)",
+                "\(parentUid)_\(stripped)",
+                "\(parentUid)_ATP_\(stripped)"
+            ]
+            let matches = (snap?.documents ?? []).filter { doc in
+                ids.contains(doc.documentID) || requestMatchesStudent(doc.data(), studentNo: studentNo)
+            }
+            if matches.isEmpty {
+                done(nil)
+                return
+            }
+            let batch = Firestore.firestore().batch()
+            matches.forEach { batch.deleteDocument($0.reference) }
+            batch.commit { commitError in
+                done(commitError?.localizedDescription)
+            }
+        }
     }
 
     enum StudentMatchKind {
@@ -704,30 +746,64 @@ struct ParentRequestForm: View {
 
 struct PendingRequestsView: View {
     let schoolID: String
+    var linkedStudentNos: [String] = []
     var onAddStudent: () -> Void
     var onLogout: () -> Void
 
     @State private var requests: [QueryDocumentSnapshot] = []
     @State private var errorText = ""
 
+    private var visibleRequests: [QueryDocumentSnapshot] {
+        requests.filter { doc in
+            let status = doc.data()["status"] as? String ?? ""
+            if status == "approved" {
+                let studentNo = ParentRequestAPI.textValue(doc.data()["studentNo"])
+                let requested = ParentRequestAPI.textValue(doc.data()["requestedStudentNo"])
+                let key = studentNo.isEmpty ? requested : studentNo
+                return linkedStudentNos.contains { ParentRequestAPI.sameStudentKey($0, key) }
+            }
+            return status == "pending" || status == "rejected"
+        }
+    }
+
+    private var hasPending: Bool {
+        visibleRequests.contains { ($0.data()["status"] as? String) == "pending" }
+    }
+
+    private var hasRejected: Bool {
+        visibleRequests.contains { ($0.data()["status"] as? String) == "rejected" }
+    }
+
+    private var heading: String {
+        if hasPending { return "Başvurunuz onay bekliyor" }
+        if hasRejected { return "Başvurunuz onaylanmadı" }
+        return "Bağlı öğrenciniz yok"
+    }
+
+    private var subtitle: String {
+        if hasPending { return "Okul yönetimi onaylayana kadar öğrenci bilgileri gösterilmez." }
+        if hasRejected { return "Bilgilerinizi kontrol edip yeni başvuru gönderebilirsiniz." }
+        return "Yeni bir öğrenci için başvuru gönderebilirsiniz."
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Başvurunuz onay bekliyor")
+                Text(heading)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(Color(hex: "#202124"))
-                Text("Okul yönetimi onaylayana kadar öğrenci bilgileri gösterilmez.")
+                Text(subtitle)
                     .font(.system(size: 14))
                     .foregroundColor(Color(hex: "#5F6368"))
                 if !errorText.isEmpty {
                     Text(errorText).foregroundColor(.red)
-                } else if requests.isEmpty {
-                    Text("Henüz başvuru bulunamadı.").foregroundColor(Color(hex: "#5F6368"))
+                } else if visibleRequests.isEmpty {
+                    Text("Gösterilecek başvuru yok.").foregroundColor(Color(hex: "#5F6368"))
                 } else {
-                    ForEach(requests, id: \.documentID) { doc in
+                    ForEach(visibleRequests, id: \.documentID) { doc in
                         let data = doc.data()
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(data["studentName"] as? String ?? "") · \(data["studentClass"] as? String ?? "") · No: \(data["studentNo"] as? String ?? "")")
+                            Text("\(ParentRequestAPI.textValue(data["studentName"])) · \(ParentRequestAPI.textValue(data["studentClass"])) · No: \(ParentRequestAPI.textValue(data["studentNo"]))")
                                 .font(.system(size: 15, weight: .semibold))
                             Text(ParentRequestAPI.statusLabel(data["status"] as? String))
                                 .foregroundColor(Color(hex: "#5F6368"))
@@ -740,7 +816,7 @@ struct PendingRequestsView: View {
                     }
                 }
                 Button("Yenile", action: load)
-                Button("Başka öğrenci başvurusu", action: onAddStudent)
+                Button(hasPending ? "Başka öğrenci başvurusu" : "Öğrenci başvurusu yap", action: onAddStudent)
                 Button("Çıkış yap", action: onLogout)
                     .foregroundColor(Color(hex: "#D93025"))
             }
