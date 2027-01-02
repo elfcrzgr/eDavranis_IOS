@@ -533,6 +533,7 @@ struct SubtleButtonStyle: ButtonStyle {
 struct InviteCodeButton: View {
     let studentNo: String
     @State private var message = ""
+    @State private var shareText = ""
     @State private var showing = false
 
     var body: some View {
@@ -541,6 +542,11 @@ struct InviteCodeButton: View {
                 Image(systemName: "person.badge.key.fill")
             }
                 .alert("Davet Kodu", isPresented: $showing) {
+                    if !shareText.isEmpty {
+                        Button("Kopyala") {
+                            UIPasteboard.general.string = shareText
+                        }
+                    }
                     Button("Tamam", role: .cancel) {}
                 } message: {
                     Text(message)
@@ -559,12 +565,44 @@ struct InviteCodeButton: View {
             .collection("InviteCodes").document(code)
             .setData(["studentNo": studentNo, "expiresAt": Timestamp(date: expires)]) { error in
                 if let error = error {
+                    shareText = ""
                     message = "Hata: \(error.localizedDescription)"
                 } else {
-                    UIPasteboard.general.string = code
-                    message = "\(code)\nKopyalandı. 90 gün geçerli, tek kullanımlık."
+                    shareText = inviteShareText(schoolID: schoolID, inviteCode: code)
+                    UIPasteboard.general.string = shareText
+                    message = """
+                    Okul Kodu: \(schoolID)
+                    Davet Kodu: \(code)
+
+                    Veli kaydı:
+                    1. eDavranış uygulamasını açın.
+                    2. VELİ GİRİŞİ'ne dokunun.
+                    3. İlk kez giriyorum (davet kodum var) seçeneğine dokunun.
+                    4. E-posta, Şifre, Okul Kodu ve Davet Kodu alanlarını doldurun.
+                    5. HESAP OLUŞTUR'a dokunun.
+
+                    Kopyalandı. 90 gün geçerli, tek kullanımlık.
+                    """
                 }
                 showing = true
             }
+    }
+
+    private func inviteShareText(schoolID: String, inviteCode: String) -> String {
+        """
+        eDavranış veli kaydı
+
+        Okul Kodu: \(schoolID)
+        Davet Kodu: \(inviteCode)
+
+        Kayıt için:
+        1. eDavranış uygulamasını açın.
+        2. VELİ GİRİŞİ'ne dokunun.
+        3. İlk kez giriyorum (davet kodum var) seçeneğine dokunun.
+        4. E-posta, Şifre, Okul Kodu ve Davet Kodu alanlarını doldurun.
+        5. HESAP OLUŞTUR'a dokunun.
+
+        Davet kodu 90 gün geçerlidir ve bir kez kullanılır.
+        """
     }
 }
