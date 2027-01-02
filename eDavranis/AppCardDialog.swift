@@ -47,10 +47,29 @@ struct AppCardDialog: View {
     var onSecondary: (() -> Void)? = nil
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 12) {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.35)
+                    .ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 24)
+                        dialogCard
+                        Spacer(minLength: 24)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: geo.size.height)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .preferredColorScheme(.light)
+    }
+
+    private var dialogCard: some View {
+        VStack(spacing: 12) {
                     ZStack {
                         Circle().fill(tone.badge).frame(width: 56, height: 56)
                         Image(systemName: tone.icon)
@@ -115,9 +134,6 @@ struct AppCardDialog: View {
                 .background(Color.white)
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: "#E5E7EB"), lineWidth: 1))
                 .cornerRadius(18)
-                .padding(24)
-            }
-        }
-        .preferredColorScheme(.light)
+                .padding(.horizontal, 24)
     }
 }
