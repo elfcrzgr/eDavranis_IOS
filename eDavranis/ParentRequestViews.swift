@@ -49,9 +49,9 @@ enum KvkkText {
 
     Veri sorumlusu, öğrencinin kayıtlı olduğu okul yönetimidir.
 
-    İşlenen veriler: veli adı soyadı, telefon, e-posta ve öğrencinin davranış bildirimleridir.
+    İşlenen veriler: veli adı soyadı, telefon numarası, e-posta adresi, öğrenci adı soyadı, sınıfı, okul numarası, davranış kayıtları ve bildirim göndermek için kullanılan cihaz bildirim adresidir.
 
-    Amaç: veli kaydını doğrulamak, öğrenciyi veli hesabına bağlamak ve öğretmene girilen davranış kayıtlarını veliye bildirmektir.
+    Amaç: veli kaydını doğrulamak, öğrenciyi veli hesabına bağlamak ve öğretmenlerin girdiği davranış kayıtlarını veliye bildirmektir.
 
     Saklama: kayıt, veli hesabı ve okul kaydı sürdüğü sürece tutulur; hesap silinince veya okul kaydı kalkınca silinir ya da anonimleştirilir.
 
