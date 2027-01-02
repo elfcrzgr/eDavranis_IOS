@@ -32,7 +32,9 @@ struct MainView: View {
         Auth.auth().currentUser?.email?.lowercased() == "demo@edavranis.com"
     }
     private var isParentAdmin: Bool {
-        Auth.auth().currentUser?.email?.lowercased() == "bilisim@bilisim.com"
+        Auth.auth().currentUser?.email?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() == "bilisim@bilisim.com"
     }
     
     var filteredStudents: [Student] {

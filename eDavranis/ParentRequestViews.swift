@@ -519,46 +519,100 @@ struct ParentRequestsAdminView: View {
     }
 }
 
-struct LinkedParentsSection: View {
+struct LinkedParentsAdminButton: View {
     let studentNo: String
     @State private var parents: [QueryDocumentSnapshot] = []
-    @State private var errorText = ""
-    @State private var pendingUnlink: QueryDocumentSnapshot?
-    @State private var alertText = ""
-    @State private var showAlert = false
+    @State private var showSheet = false
 
     private var isAdmin: Bool {
-        Auth.auth().currentUser?.email?.lowercased() == "bilisim@bilisim.com"
+        let email = Auth.auth().currentUser?.email?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return email == "bilisim@bilisim.com"
     }
     private var schoolID: String { UserDefaults.standard.string(forKey: "schoolID") ?? "" }
 
     var body: some View {
         if isAdmin {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Bağlı veliler")
-                    .font(.system(size: 16, weight: .bold))
-                if !errorText.isEmpty {
-                    Text(errorText).foregroundColor(.red)
-                } else if parents.isEmpty {
-                    Text("Bu öğrenciye bağlı veli yok.").foregroundColor(.gray)
-                } else {
-                    ForEach(parents, id: \.documentID) { doc in
-                        let data = doc.data()
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(data["parentName"] as? String ?? "")
-                            Text(data["parentPhone"] as? String ?? "")
-                            Text(data["email"] as? String ?? "")
-                            Text("Onaylayan: \(data["approvedBy"] as? String ?? "-") · \(ParentRequestAPI.dateLabel(data["approvedAt"]))")
-                                .font(.system(size: 12))
-                                .foregroundColor(.gray)
-                            Button("Kaldır") { pendingUnlink = doc }
-                                .foregroundColor(.red)
+            Button {
+                showSheet = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Bağlı Veliler (\(parents.count))")
+                        .font(.system(size: 14, weight: .semibold))
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundColor(Color(hex: "#202124"))
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+                .background(Color(hex: "#F8F9FA"))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 19)
+                        .stroke(Color(hex: "#DADCE0"), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 19))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .frame(maxWidth: .infinity)
+            .onAppear(perform: load)
+            .sheet(isPresented: $showSheet, onDismiss: load) {
+                LinkedParentsSheet(studentNo: studentNo, parents: $parents)
+            }
+        }
+    }
+
+    private func load() {
+        guard isAdmin else { return }
+        ParentRequestAPI.linkedParents(schoolID: schoolID, studentNo: studentNo) { docs, _ in
+            parents = docs
+        }
+    }
+}
+
+private struct LinkedParentsSheet: View {
+    let studentNo: String
+    @Binding var parents: [QueryDocumentSnapshot]
+    @Environment(\.dismiss) private var dismiss
+    @State private var errorText = ""
+    @State private var pendingUnlink: QueryDocumentSnapshot?
+    @State private var alertText = ""
+    @State private var showAlert = false
+
+    private var schoolID: String { UserDefaults.standard.string(forKey: "schoolID") ?? "" }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !errorText.isEmpty {
+                        Text(errorText).foregroundColor(Color(hex: "#D93025"))
+                    } else if parents.isEmpty {
+                        Text("Bu öğrenciye bağlı veli yok.")
+                            .foregroundColor(Color(hex: "#5F6368"))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 8)
+                    } else {
+                        ForEach(parents, id: \.documentID) { doc in
+                            parentCard(doc)
                         }
-                        .padding(.vertical, 4)
                     }
                 }
+                .padding(20)
             }
-            .padding(.top, 8)
+            .background(Color(hex: "#F8F9FA"))
+            .navigationTitle("Bağlı Veliler")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Kapat") { dismiss() }
+                }
+            }
             .onAppear(perform: load)
             .alert("Veli kaldırılsın mı?", isPresented: Binding(
                 get: { pendingUnlink != nil },
@@ -567,8 +621,12 @@ struct LinkedParentsSection: View {
                 Button("Kaldır", role: .destructive) {
                     guard let target = pendingUnlink else { return }
                     ParentRequestAPI.unlink(schoolID: schoolID, parentUid: target.documentID, studentNo: studentNo) { error in
-                        if let error = error { alertText = error; showAlert = true }
-                        else { load() }
+                        if let error = error {
+                            alertText = error
+                            showAlert = true
+                        } else {
+                            load()
+                        }
                     }
                     pendingUnlink = nil
                 }
@@ -580,6 +638,42 @@ struct LinkedParentsSection: View {
                 Text(alertText)
             }
         }
+        .preferredColorScheme(.light)
+    }
+
+    private func parentCard(_ doc: QueryDocumentSnapshot) -> some View {
+        let data = doc.data()
+        let name = (data["parentName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let phone = (data["parentPhone"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = (data["email"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let approvedBy = (data["approvedBy"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let approvedAt = ParentRequestAPI.dateLabel(data["approvedAt"])
+        return VStack(alignment: .leading, spacing: 4) {
+            if !name.isEmpty {
+                Text(name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Color(hex: "#202124"))
+            }
+            if !phone.isEmpty {
+                Text(phone).foregroundColor(Color(hex: "#202124"))
+            }
+            if !email.isEmpty {
+                Text(email).foregroundColor(Color(hex: "#5F6368"))
+            }
+            Text("Onaylayan: \(approvedBy.isEmpty ? "-" : approvedBy)\(approvedAt.isEmpty ? "" : " · \(approvedAt)")")
+                .font(.system(size: 12))
+                .foregroundColor(Color(hex: "#5F6368"))
+            Button("Kaldır") { pendingUnlink = doc }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(Color(hex: "#D93025"))
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func load() {

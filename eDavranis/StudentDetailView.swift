@@ -96,16 +96,13 @@ struct StudentDetailView: View {
                                 .font(.system(size: 15, weight: .bold)).foregroundColor(Color(hex: "#EF5350"))
                         }
                     }
+
+                    LinkedParentsAdminButton(studentNo: student.studentNo ?? "")
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
                 .padding(.bottom, 12)
                 .background(Color.white)
-                
-                LinkedParentsSection(studentNo: student.studentNo ?? "")
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 8)
-                    .background(Color.white)
 
                 Divider()
                 
