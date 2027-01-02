@@ -49,35 +49,91 @@ private func removeStudent(schoolID: String, studentNo: String, done: @escaping 
 
 private let requiresRecentLogin = appError("REQUIRES_RECENT_LOGIN")
 
+private func normalizedStudentNos(_ value: Any?) -> [String] {
+    guard let list = value as? [Any] else { return [] }
+    return list.compactMap { item in
+        if let text = item as? String {
+            let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? nil : clean
+        }
+        if let number = item as? NSNumber { return number.stringValue }
+        return nil
+    }
+}
+
 private func deleteParent(schoolID: String, done: @escaping (Error?) -> Void) {
     guard !schoolID.isEmpty, let user = Auth.auth().currentUser, let email = user.email else {
         return done(appError("Oturum bulunamadı."))
     }
+    if let lastSignIn = user.metadata.lastSignInDate {
+        if Date().timeIntervalSince(lastSignIn) > 240 {
+            return done(requiresRecentLogin)
+        }
+    } else {
+        return done(requiresRecentLogin)
+    }
+
+    ParentPush.beginAccountDeletion()
+    UserDefaults.standard.set("", forKey: "userRole")
+
     let school = Firestore.firestore().collection("Schools").document(schoolID)
-    school.collection("Parents").document(user.uid).delete { _ in
-        school.collection("ParentRequests")
-            .whereField("parentUid", isEqualTo: user.uid)
-            .getDocuments { snap, _ in
-                let batch = Firestore.firestore().batch()
-                snap?.documents.forEach { batch.deleteDocument($0.reference) }
-                let finishRequests = {
-                    school.collection("Teachers").document(email).getDocument(source: .server) { doc, _ in
-                        if doc?.exists == true { return done(nil) }
-                        user.delete { error in
-                            if let error = error as NSError?, error.code == AuthErrorCode.requiresRecentLogin.rawValue {
-                                done(requiresRecentLogin)
-                            } else {
-                                done(error)
+    let parentRef = school.collection("Parents").document(user.uid)
+    parentRef.getDocument(source: .server) { doc, readError in
+        if let readError = readError {
+            ParentPush.endAccountDeletion()
+            UserDefaults.standard.set("parent", forKey: "userRole")
+            return done(readError)
+        }
+        let studentNos = normalizedStudentNos(doc?.data()?["studentNos"])
+        let alreadyDeleted = (doc?.data()?["deletedByParent"] as? Bool) == true
+        let finishParentWrite: (Error?) -> Void = { writeError in
+            if let writeError = writeError {
+                ParentPush.endAccountDeletion()
+                UserDefaults.standard.set("parent", forKey: "userRole")
+                return done(writeError)
+            }
+            school.collection("ParentRequests")
+                .whereField("parentUid", isEqualTo: user.uid)
+                .getDocuments { snap, _ in
+                    let batch = Firestore.firestore().batch()
+                    snap?.documents.forEach { batch.deleteDocument($0.reference) }
+                    let finishRequests = {
+                        school.collection("Teachers").document(email).getDocument(source: .server) { teacher, _ in
+                            if teacher?.exists == true { return done(nil) }
+                            user.delete { error in
+                                if let error = error as NSError?, error.code == AuthErrorCode.requiresRecentLogin.rawValue {
+                                    done(requiresRecentLogin)
+                                } else if let error = error {
+                                    ParentPush.endAccountDeletion()
+                                    done(error)
+                                } else {
+                                    done(nil)
+                                }
                             }
                         }
                     }
+                    if snap?.documents.isEmpty == false {
+                        batch.commit { _ in finishRequests() }
+                    } else {
+                        finishRequests()
+                    }
                 }
-                if snap?.documents.isEmpty == false {
-                    batch.commit { _ in finishRequests() }
-                } else {
-                    finishRequests()
-                }
-            }
+        }
+
+        if alreadyDeleted {
+            finishParentWrite(nil)
+        } else if !studentNos.isEmpty {
+            parentRef.setData([
+                "deletedByParent": true,
+                "deletedAt": FieldValue.serverTimestamp(),
+                "deletedStudentNos": studentNos,
+                "studentNos": []
+            ], completion: finishParentWrite)
+        } else if doc?.exists == true {
+            parentRef.delete(completion: finishParentWrite)
+        } else {
+            finishParentWrite(nil)
+        }
     }
 }
 
@@ -615,6 +671,8 @@ struct ParentView: View {
             try? Auth.auth().signOut()
             UserDefaults.standard.set("", forKey: "schoolID")
             UserDefaults.standard.set("", forKey: "savedEmail")
+            UserDefaults.standard.set("", forKey: "userRole")
+            ParentPush.endAccountDeletion()
             NotificationCenter.default.post(name: NSNotification.Name("UserLoggedOut"), object: nil)
         }
     }

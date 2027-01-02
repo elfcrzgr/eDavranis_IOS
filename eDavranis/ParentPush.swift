@@ -7,6 +7,15 @@ import FirebaseMessaging
 
 enum ParentPush {
     private static var latestToken: String?
+    private static var isDeletingAccount = false
+
+    static func beginAccountDeletion() {
+        isDeletingAccount = true
+    }
+
+    static func endAccountDeletion() {
+        isDeletingAccount = false
+    }
 
     static func show(body: String) {
         let content = UNMutableNotificationContent()
@@ -56,6 +65,10 @@ enum ParentPush {
     static func save(token: String) {
         guard !token.isEmpty else { return }
         latestToken = token
+        guard !isDeletingAccount else {
+            print("ParentPush: hesap silinirken token yazılmadı")
+            return
+        }
         guard UserDefaults.standard.string(forKey: "userRole") == "parent" else {
             print("ParentPush: token önbelleğe alındı, veli oturumu henüz hazır değil")
             return
@@ -93,7 +106,7 @@ enum ParentPush {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: finish)
 
-        guard !schoolID.isEmpty, !uid.isEmpty else {
+        guard !isDeletingAccount, !schoolID.isEmpty, !uid.isEmpty else {
             finish()
             return
         }
