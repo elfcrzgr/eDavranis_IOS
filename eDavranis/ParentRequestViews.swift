@@ -63,6 +63,85 @@ enum KvkkText {
     """
 }
 
+struct KvkkReaderDialog: View {
+    var onRead: () -> Void
+    var onClose: () -> Void
+
+    private var sections: [String] {
+        KvkkText.body
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != "KVKK Aydınlatma Metni" }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.40)
+                    .ignoresSafeArea()
+                VStack(spacing: 0) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: "#DBEAFE"))
+                            .frame(width: 56, height: 56)
+                        Image(systemName: "info")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(Color(hex: "#2563EB"))
+                    }
+                    Text("KVKK Aydınlatma Metni")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(Color(hex: "#202124"))
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 14)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                                Text(section)
+                                    .font(.system(size: 14))
+                                    .foregroundColor(Color(hex: "#5F6368"))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding(.top, 10)
+                    }
+                    .frame(maxHeight: min(geo.size.height * 0.46, 380))
+                    Button(action: onRead) {
+                        Text("Okudum")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(Color(hex: "#66BB6A"))
+                            .cornerRadius(12)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 16)
+                    Button(action: onClose) {
+                        Text("Kapat")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(Color(hex: "#334155"))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(Color(hex: "#F1F5F9"))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#CBD5E1"), lineWidth: 1.5))
+                            .cornerRadius(12)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                }
+                .padding(22)
+                .background(Color.white)
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: "#E5E7EB"), lineWidth: 1))
+                .cornerRadius(18)
+                .padding(.horizontal, 24)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .preferredColorScheme(.light)
+    }
+}
+
 struct SchoolOption: Identifiable, Hashable {
     let id: String
     let name: String
@@ -609,30 +688,6 @@ struct ParentRequestForm: View {
             }
             kvkkChecked = false
         }
-        .sheet(isPresented: $showKvkk) {
-            NavigationStack {
-                ScrollView {
-                    Text(KvkkText.body)
-                        .font(.system(size: 15))
-                        .foregroundColor(Color(hex: "#202124"))
-                        .padding(20)
-                }
-                .navigationTitle("KVKK Aydınlatma Metni")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Okudum") {
-                            kvkkChecked = true
-                            showKvkk = false
-                        }
-                    }
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Kapat") { showKvkk = false }
-                    }
-                }
-            }
-            .preferredColorScheme(.light)
-        }
         .overlay {
             if showAlert {
                 AppCardDialog(
@@ -642,6 +697,17 @@ struct ParentRequestForm: View {
                     password: .constant(""),
                     textValue: .constant(""),
                     onPrimary: { showAlert = false }
+                )
+            }
+        }
+        .overlay {
+            if showKvkk {
+                KvkkReaderDialog(
+                    onRead: {
+                        kvkkChecked = true
+                        showKvkk = false
+                    },
+                    onClose: { showKvkk = false }
                 )
             }
         }
