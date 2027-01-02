@@ -14,6 +14,7 @@ struct MainView: View {
     @State private var myStudentNos: Set<String> = []
     
     @State private var teacherName = ""
+    @State private var pendingParentRequests = 0
     
     // --- ŞİFRE DEĞİŞTİRME STATES ---
     @State private var showingPasswordPopup = false
@@ -29,6 +30,9 @@ struct MainView: View {
     
     private var isDemo: Bool {
         Auth.auth().currentUser?.email?.lowercased() == "demo@edavranis.com"
+    }
+    private var isParentAdmin: Bool {
+        Auth.auth().currentUser?.email?.lowercased() == "bilisim@bilisim.com"
     }
     
     var filteredStudents: [Student] {
@@ -144,11 +148,19 @@ struct MainView: View {
                                     .background(Color(hex: "#FCE8E6"))
                                     .cornerRadius(6)
                             }
+                            if isParentAdmin {
+                                NavigationLink(destination: ParentRequestsAdminView()) {
+                                    Text(pendingParentRequests > 0 ? "Veli Başvuruları (\(pendingParentRequests))" : "Veli Başvuruları")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(Color(hex: "#1A73E8"))
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 10)
                     .background(Color.white)
+                    .onAppear(perform: listenPendingRequests)
                     
                     // --- ARAMA VE SIRALAMA ÇUBUĞU ---
                     HStack {
@@ -391,6 +403,18 @@ private func loadMyRecords() {
             myStudentNos = Set(docs.compactMap { $0.data()["studentNo"] as? String })
         }
 }
+
+    private func listenPendingRequests() {
+        guard isParentAdmin else { return }
+        let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
+        guard !schoolID.isEmpty else { return }
+        Firestore.firestore().collection("Schools").document(schoolID)
+            .collection("ParentRequests")
+            .whereField("status", isEqualTo: "pending")
+            .addSnapshotListener { snap, _ in
+                pendingParentRequests = snap?.documents.count ?? 0
+            }
+    }
 
 
     // --- GÜVENLİ ŞİFRE DEĞİŞTİRME MOTORU (RE-AUTHENTICATION DAHİL) ---

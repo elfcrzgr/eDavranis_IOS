@@ -128,8 +128,6 @@ struct ParentLoginView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var school = ""
-    @State private var code = ""
-    @State private var isNew = false
     @State private var isLoading = false
     @State private var message = ""
     @State private var showAlert = false
@@ -141,7 +139,7 @@ struct ParentLoginView: View {
                     .font(.system(size: 32, weight: .bold))
                     .foregroundColor(Color(hex: "#66BB6A"))
                     .padding(.top, 30)
-                Text(isNew ? "Veli hesabı oluşturun" : "Öğrencinizin davranışlarını takip edin")
+                Text("Öğrencinizin davranışlarını takip edin")
                     .font(.system(size: 14))
                     .foregroundColor(Color(hex: "#5F6368"))
                     .padding(.bottom, 8)
@@ -154,16 +152,12 @@ struct ParentLoginView: View {
                         .modifier(FieldStyle())
                     TextField("Okul Kodu", text: $school)
                         .modifier(FieldStyle())
-                    if isNew {
-                        TextField("Davet Kodu", text: $code)
-                            .modifier(FieldStyle())
-                    }
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
                 Button(action: submit) {
-                    Text(isLoading ? "BEKLEYİN..." : (isNew ? "HESAP OLUŞTUR" : "GİRİŞ YAP"))
+                    Text(isLoading ? "BEKLEYİN..." : "GİRİŞ YAP")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -174,10 +168,8 @@ struct ParentLoginView: View {
                 .disabled(isLoading)
                 .padding(.top, 8)
 
-                Button {
-                    isNew.toggle()
-                } label: {
-                    Text(isNew ? "Hesabım var, giriş yap" : "İlk kez giriyorum (davet kodum var)")
+                NavigationLink(destination: ParentRequestForm(addStudent: false)) {
+                    Text("Veli Kayıt Başvurusu")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(Color(hex: "#66BB6A"))
                         .frame(maxWidth: .infinity)
@@ -185,22 +177,19 @@ struct ParentLoginView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#66BB6A"), lineWidth: 1.5))
                 }
 
-                if !isNew {
-                    Button("Şifremi unuttum") {
-                        guard !email.isEmpty else { return show("Önce e-posta adresinizi yazın.") }
-                        Auth.auth().sendPasswordReset(withEmail: email) { error in
-                            show(error == nil ? "Kayıtlıysa sıfırlama e-postası gönderildi." : "E-posta gönderilemedi.")
-                        }
+                Button("Şifremi unuttum") {
+                    guard !email.isEmpty else { return show("Önce e-posta adresinizi yazın.") }
+                    Auth.auth().sendPasswordReset(withEmail: email) { error in
+                        show(error == nil ? "Kayıtlıysa sıfırlama e-postası gönderildi." : "E-posta gönderilemedi.")
                     }
-                    .font(.system(size: 13))
-                    .foregroundColor(Color(hex: "#5F6368"))
                 }
+                .font(.system(size: 13))
+                .foregroundColor(Color(hex: "#5F6368"))
 
                 Button {
                     email = demoParentEmail
                     password = "123456"
                     school = "demo-okul"
-                    isNew = false
                     submit()
                 } label: {
                     Text("🚀 VELİ DEMOSUNU DENE")
@@ -238,62 +227,37 @@ struct ParentLoginView: View {
     }
 
     private func submit() {
-        guard !email.isEmpty, !password.isEmpty, !cleanSchool.isEmpty, !isNew || !code.isEmpty else {
+        guard !email.isEmpty, !password.isEmpty, !cleanSchool.isEmpty else {
             return show("Lütfen tüm alanları doldurun.")
         }
         isLoading = true
         userRole = "parent"
-        if isNew { register() } else { signIn() }
-    }
-
-    private func register() {
-        Auth.auth().createUser(withEmail: email, password: password) { result, error in
-            if let user = result?.user {
-                link(newUser: user)
-            } else if (error as NSError?)?.code == AuthErrorCode.emailAlreadyInUse.rawValue {
-                Auth.auth().signIn(withEmail: email, password: password) { result, _ in
-                    guard result != nil else { return show("Bu e-posta kayıtlı, şifre hatalı.") }
-                    link(newUser: nil)
-                }
-            } else {
-                show("Hesap oluşturulamadı. E-postayı kontrol edin; şifre en az 6 karakter olmalı.")
-            }
-        }
-    }
-
-    private func link(newUser: User?) {
-        redeem(schoolID: cleanSchool, code: code) { error in
-            if let error = error {
-                if let newUser = newUser {
-                    newUser.delete { _ in show(error.localizedDescription) }
-                } else {
-                    let uid = Auth.auth().currentUser?.uid ?? ""
-                    ParentPush.removeCurrentDeviceToken(schoolID: cleanSchool, uid: uid) {
-                        try? Auth.auth().signOut()
-                        show(error.localizedDescription)
-                    }
-                }
-                return
-            }
-            finish()
-        }
+        signIn()
     }
 
     private func signIn() {
         let failText = "Giriş başarısız. E-posta, şifre veya okul kodu hatalı olabilir."
         Auth.auth().signIn(withEmail: email, password: password) { result, _ in
             guard let uid = result?.user.uid else { return show(failText) }
-            Firestore.firestore().collection("Schools").document(cleanSchool)
-                .collection("Parents").document(uid)
+            let schoolRef = Firestore.firestore().collection("Schools").document(cleanSchool)
+            schoolRef.collection("Parents").document(uid)
                 .getDocument(source: .server) { doc, _ in
-                    guard doc?.exists == true else {
-                        ParentPush.removeCurrentDeviceToken(schoolID: cleanSchool, uid: uid) {
-                            try? Auth.auth().signOut()
-                            show(failText)
-                        }
+                    if doc?.exists == true {
+                        finish()
                         return
                     }
-                    finish()
+                    schoolRef.collection("ParentRequests")
+                        .whereField("parentUid", isEqualTo: uid)
+                        .getDocuments(source: .server) { snap, _ in
+                            if let snap = snap, !snap.documents.isEmpty {
+                                finish()
+                                return
+                            }
+                            ParentPush.removeCurrentDeviceToken(schoolID: cleanSchool, uid: uid) {
+                                try? Auth.auth().signOut()
+                                show(failText)
+                            }
+                        }
                 }
         }
     }
@@ -439,8 +403,7 @@ private struct ParentStudentChips: View {
 struct ParentView: View {
     @StateObject private var model = ParentViewModel()
     @State private var selected = ""
-    @State private var newCode = ""
-    @State private var askCode = false
+    @State private var askAdd = false
     @State private var askRemove = false
     @State private var askDelete = false
     @State private var message = ""
@@ -469,9 +432,11 @@ struct ParentView: View {
                     )
                 }
                 if current.isEmpty {
-                    Spacer()
-                    Text("Kayıtlı öğrenci bulunamadı.").foregroundColor(.gray)
-                    Spacer()
+                    PendingRequestsView(
+                        schoolID: schoolID,
+                        onAddStudent: { askAdd = true },
+                        onLogout: logout
+                    )
                 } else {
                     ChildView(studentNo: current).id(current)
                 }
@@ -486,7 +451,7 @@ struct ParentView: View {
             .toolbar {
                 Menu {
                     if !isDemo {
-                        Button("Çocuk ekle") { newCode = ""; askCode = true }
+                        Button("Çocuk ekle") { askAdd = true }
                         if model.studentNos.count > 1 {
                             Button("Öğrenciyi kaldır") { askRemove = true }
                         }
@@ -503,14 +468,10 @@ struct ParentView: View {
             model.start()
             ParentPush.start()
         }
-        .alert("Davet kodu", isPresented: $askCode) {
-            TextField("Kod", text: $newCode)
-            Button("Ekle") {
-                redeem(schoolID: schoolID, code: newCode) { error in
-                    if let error = error { message = error.localizedDescription; showMessage = true }
-                }
+        .sheet(isPresented: $askAdd) {
+            NavigationStack {
+                ParentRequestForm(addStudent: true)
             }
-            Button("İptal", role: .cancel) {}
         }
         .alert(removeTitle, isPresented: $askRemove) {
             Button("Kaldır", role: .destructive) {
@@ -526,7 +487,7 @@ struct ParentView: View {
             }
             Button("Vazgeç", role: .cancel) {}
         } message: {
-            Text("Öğrencinin bilgileri ve bildirimleri bu hesapta artık görünmeyecek. Tekrar eklemek için yeni bir davet kodu gerekir.")
+            Text("Öğrencinin bilgileri ve bildirimleri bu hesapta artık görünmeyecek. Tekrar eklemek için yeni bir başvuru gerekir.")
         }
         .alert("Hesabınız kalıcı olarak silinsin mi?", isPresented: $askDelete) {
             Button("Sil", role: .destructive) {

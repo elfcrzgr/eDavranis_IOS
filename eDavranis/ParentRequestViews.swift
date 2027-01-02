@@ -1,0 +1,616 @@
+import SwiftUI
+import UIKit
+import FirebaseAuth
+import FirebaseFirestore
+
+enum KvkkText {
+    static let version = "2027-01-v1"
+    static let body = """
+    KVKK Aydınlatma Metni
+
+    Veri sorumlusu, öğrencinin kayıtlı olduğu okul yönetimidir.
+
+    İşlenen veriler: veli adı soyadı, telefon, e-posta ve öğrencinin davranış bildirimleridir.
+
+    Amaç: veli kaydını doğrulamak, öğrenciyi veli hesabına bağlamak ve öğretmene girilen davranış kayıtlarını veliye bildirmektir.
+
+    Saklama: kayıt, veli hesabı ve okul kaydı sürdüğü sürece tutulur; hesap silinince veya okul kaydı kalkınca silinir ya da anonimleştirilir.
+
+    Yurt dışı aktarım: uygulama verileri Google Firebase sunucularında tutulabilir. Bu sunucular yurt dışında bulunabilir.
+
+    KVKK'nın 11. maddesi kapsamındaki haklarınız: verilerinizin işlenip işlenmediğini öğrenme, işlenmişse bilgi isteme, amacına uygun kullanılıp kullanılmadığını öğrenme, yurt içinde veya yurt dışında aktarıldığı üçüncü kişileri bilme, eksik veya yanlış işlenmişse düzeltilmesini isteme, silinmesini veya yok edilmesini isteme, bu işlemlerin aktarılan üçüncü kişilere bildirilmesini isteme, otomatik sistemlerle aleyhinize bir sonuç çıkmasına itiraz etme ve kanuna aykırı işleme nedeniyle zararın giderilmesini talep etme.
+
+    Başvuru için okul yönetimiyle iletişime geçebilirsiniz.
+    """
+}
+
+enum ParentRequestAPI {
+    static let maxParents = "Bu öğrenciye en fazla 2 veli bağlanabilir. Yeni veli eklemek için önce mevcut bir veliyi kaldırın."
+
+    static func cleanStudentNo(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func cleanSchool(_ value: String) -> String {
+        value.lowercased().trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "")
+    }
+
+    static func submit(schoolID: String, parentName: String, parentPhone: String, studentName: String, studentClass: String, studentNo: String, done: @escaping (String?) -> Void) {
+        guard let user = Auth.auth().currentUser else { return done("Başvuru gönderilemedi.") }
+        let no = cleanStudentNo(studentNo)
+        let data: [String: Any] = [
+            "parentUid": user.uid,
+            "parentEmail": user.email ?? "",
+            "parentName": parentName,
+            "parentPhone": parentPhone,
+            "studentNo": no,
+            "studentName": studentName,
+            "studentClass": studentClass,
+            "status": "pending",
+            "kvkkVersion": KvkkText.version,
+            "kvkkReadAt": FieldValue.serverTimestamp(),
+            "createdAt": FieldValue.serverTimestamp(),
+            "reviewedAt": NSNull(),
+            "reviewedBy": NSNull(),
+            "rejectReason": NSNull()
+        ]
+        Firestore.firestore().collection("Schools").document(schoolID)
+            .collection("ParentRequests").document("\(user.uid)_\(no)")
+            .setData(data) { error in
+                done(error?.localizedDescription)
+            }
+    }
+
+    static func loadMine(schoolID: String, done: @escaping ([QueryDocumentSnapshot], String?) -> Void) {
+        guard let uid = Auth.auth().currentUser?.uid else { return done([], "Oturum bulunamadı.") }
+        Firestore.firestore().collection("Schools").document(schoolID)
+            .collection("ParentRequests")
+            .whereField("parentUid", isEqualTo: uid)
+            .getDocuments { snap, error in
+                done(snap?.documents ?? [], error?.localizedDescription)
+            }
+    }
+
+    static func loadPending(schoolID: String, done: @escaping ([QueryDocumentSnapshot], String?) -> Void) {
+        Firestore.firestore().collection("Schools").document(schoolID)
+            .collection("ParentRequests")
+            .whereField("status", isEqualTo: "pending")
+            .getDocuments { snap, error in
+                done(snap?.documents ?? [], error?.localizedDescription)
+            }
+    }
+
+    static func approve(schoolID: String, request: QueryDocumentSnapshot, done: @escaping (String?) -> Void) {
+        guard let adminEmail = Auth.auth().currentUser?.email else { return done("Onaylanamadı.") }
+        let data = request.data()
+        let parentUid = data["parentUid"] as? String ?? ""
+        let studentNo = cleanStudentNo(data["studentNo"] as? String ?? "")
+        guard !parentUid.isEmpty, !studentNo.isEmpty else { return done("Başvuru eksik.") }
+        linkedParents(schoolID: schoolID, studentNo: studentNo) { docs, error in
+            if let error = error { return done(error) }
+            let others = docs.filter { $0.documentID != parentUid }.count
+            if others >= 2 { return done(maxParents) }
+            let db = Firestore.firestore()
+            let batch = db.batch()
+            batch.updateData([
+                "status": "approved",
+                "reviewedBy": adminEmail,
+                "reviewedAt": FieldValue.serverTimestamp(),
+                "rejectReason": NSNull()
+            ], forDocument: request.reference)
+            let parentRef = db.collection("Schools").document(schoolID).collection("Parents").document(parentUid)
+            batch.setData([
+                "email": data["parentEmail"] as? String ?? "",
+                "studentNos": FieldValue.arrayUnion([studentNo]),
+                "parentName": data["parentName"] as? String ?? "",
+                "parentPhone": data["parentPhone"] as? String ?? "",
+                "kvkkVersion": data["kvkkVersion"] as? String ?? KvkkText.version,
+                "kvkkReadAt": data["kvkkReadAt"] ?? FieldValue.serverTimestamp(),
+                "approvedBy": adminEmail,
+                "approvedAt": FieldValue.serverTimestamp(),
+                "studentLinks": [
+                    studentNo: [
+                        "approvedBy": adminEmail,
+                        "approvedAt": FieldValue.serverTimestamp(),
+                        "requestId": request.documentID
+                    ]
+                ]
+            ], forDocument: parentRef, merge: true)
+            batch.commit { error in done(error?.localizedDescription) }
+        }
+    }
+
+    static func reject(request: QueryDocumentSnapshot, reason: String, done: @escaping (String?) -> Void) {
+        guard let adminEmail = Auth.auth().currentUser?.email else { return done("Reddedilemedi.") }
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        request.reference.updateData([
+            "status": "rejected",
+            "reviewedBy": adminEmail,
+            "reviewedAt": FieldValue.serverTimestamp(),
+            "rejectReason": trimmed.isEmpty ? NSNull() : trimmed
+        ]) { error in done(error?.localizedDescription) }
+    }
+
+    static func linkedParents(schoolID: String, studentNo: String, done: @escaping ([QueryDocumentSnapshot], String?) -> Void) {
+        let no = cleanStudentNo(studentNo)
+        var lookups: [Any] = [no]
+        if let number = Int(no) { lookups.append(number) }
+        let group = DispatchGroup()
+        var found: [String: QueryDocumentSnapshot] = [:]
+        var firstError: String?
+        for lookup in lookups {
+            group.enter()
+            Firestore.firestore().collection("Schools").document(schoolID)
+                .collection("Parents")
+                .whereField("studentNos", arrayContains: lookup)
+                .getDocuments { snap, error in
+                    if let error = error { firstError = error.localizedDescription }
+                    snap?.documents.forEach { found[$0.documentID] = $0 }
+                    group.leave()
+                }
+        }
+        group.notify(queue: .main) {
+            done(Array(found.values), firstError)
+        }
+    }
+
+    static func unlink(schoolID: String, parentUid: String, studentNo: String, done: @escaping (String?) -> Void) {
+        let no = cleanStudentNo(studentNo)
+        var values: [Any] = [no]
+        if let number = Int(no) { values.append(number) }
+        Firestore.firestore().collection("Schools").document(schoolID)
+            .collection("Parents").document(parentUid)
+            .updateData(["studentNos": FieldValue.arrayRemove(values)]) { error in
+                done(error?.localizedDescription)
+            }
+    }
+
+    static func statusLabel(_ status: String?) -> String {
+        if status == "approved" { return "Onaylandı" }
+        if status == "rejected" { return "Reddedildi" }
+        return "Onay bekliyor"
+    }
+
+    static func dateLabel(_ value: Any?) -> String {
+        guard let stamp = value as? Timestamp else { return "" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd.MM.yyyy HH:mm"
+        return formatter.string(from: stamp.dateValue())
+    }
+}
+
+struct ParentRequestForm: View {
+    var addStudent: Bool
+    var onSubmitted: (() -> Void)? = nil
+
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("schoolID") private var savedSchool = ""
+    @AppStorage("savedEmail") private var savedEmail = ""
+    @AppStorage("userRole") private var userRole = "teacher"
+
+    @State private var school = ""
+    @State private var parentName = ""
+    @State private var parentPhone = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var studentName = ""
+    @State private var studentClass = ""
+    @State private var studentNo = ""
+    @State private var kvkkChecked = false
+    @State private var showKvkk = false
+    @State private var isLoading = false
+    @State private var message = ""
+    @State private var showAlert = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Veli Kayıt Başvurusu")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundColor(Color(hex: "#202124"))
+                Text("Başvurunuz okul yönetimi onayladıktan sonra öğrenci bilgileri açılır.")
+                    .font(.system(size: 14))
+                    .foregroundColor(Color(hex: "#5F6368"))
+
+                Button("KVKK Aydınlatma Metni'ni oku") { showKvkk = true }
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(Color(hex: "#1A73E8"))
+
+                Toggle(isOn: $kvkkChecked) {
+                    Text("KVKK Aydınlatma Metni'ni okudum ve anladım.")
+                        .font(.system(size: 14))
+                        .foregroundColor(Color(hex: "#202124"))
+                }
+                .toggleStyle(CheckboxToggleStyle())
+
+                field("Okul Kodu", text: $school, disabled: addStudent)
+                field("Veli Ad Soyad", text: $parentName)
+                field("Veli Telefon", text: $parentPhone, keyboard: .phonePad)
+                field("E-posta", text: $email, disabled: addStudent, keyboard: .emailAddress)
+                if !addStudent {
+                    SecureField("Şifre", text: $password)
+                        .modifier(RequestFieldStyle())
+                }
+                field("Öğrenci Adı", text: $studentName)
+                field("Sınıfı", text: $studentClass)
+                field("Öğrenci Numarası", text: $studentNo, keyboard: .numberPad)
+
+                Button(action: submit) {
+                    Text(isLoading ? "BEKLEYİN..." : "BAŞVURUYU GÖNDER")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 55)
+                        .background(Color(hex: "#66BB6A"))
+                        .cornerRadius(12)
+                }
+                .disabled(isLoading)
+            }
+            .padding(20)
+        }
+        .background(Color(hex: "#F8F9FA"))
+        .preferredColorScheme(.light)
+        .navigationTitle("Veli Kayıt Başvurusu")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if addStudent {
+                school = savedSchool
+                email = Auth.auth().currentUser?.email ?? savedEmail
+            } else if school.isEmpty {
+                school = savedSchool
+            }
+            kvkkChecked = false
+        }
+        .sheet(isPresented: $showKvkk) {
+            NavigationStack {
+                ScrollView {
+                    Text(KvkkText.body)
+                        .font(.system(size: 15))
+                        .foregroundColor(Color(hex: "#202124"))
+                        .padding(20)
+                }
+                .navigationTitle("KVKK Aydınlatma Metni")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Okudum") {
+                            kvkkChecked = true
+                            showKvkk = false
+                        }
+                    }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Kapat") { showKvkk = false }
+                    }
+                }
+            }
+            .preferredColorScheme(.light)
+        }
+        .alert("Uyarı", isPresented: $showAlert) {
+            Button("Tamam", role: .cancel) {}
+        } message: {
+            Text(message)
+        }
+    }
+
+    private func field(_ title: String, text: Binding<String>, disabled: Bool = false, keyboard: UIKeyboardType = .default) -> some View {
+        TextField(title, text: text)
+            .keyboardType(keyboard)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .disabled(disabled)
+            .modifier(RequestFieldStyle())
+    }
+
+    private func submit() {
+        if !kvkkChecked {
+            return show("Başvuru için KVKK Aydınlatma Metni'ni okuyup onaylamanız gerekir.")
+        }
+        let cleanSchool = ParentRequestAPI.cleanSchool(school)
+        let no = ParentRequestAPI.cleanStudentNo(studentNo)
+        if cleanSchool.isEmpty || parentName.isEmpty || parentPhone.isEmpty || email.isEmpty
+            || studentName.isEmpty || studentClass.isEmpty || no.isEmpty
+            || (!addStudent && password.isEmpty) {
+            return show("Lütfen tüm alanları doldurun.")
+        }
+        isLoading = true
+        if addStudent {
+            send(school: cleanSchool, studentNo: no, openHome: false)
+            return
+        }
+        Auth.auth().createUser(withEmail: email, password: password) { result, error in
+            if result?.user != nil {
+                send(school: cleanSchool, studentNo: no, openHome: true)
+            } else if (error as NSError?)?.code == AuthErrorCode.emailAlreadyInUse.rawValue {
+                Auth.auth().signIn(withEmail: email, password: password) { signed, _ in
+                    guard signed != nil else { return show("Bu e-posta kayıtlı, şifre hatalı.") }
+                    send(school: cleanSchool, studentNo: no, openHome: true)
+                }
+            } else {
+                show("Hesap oluşturulamadı. E-postayı kontrol edin; şifre en az 6 karakter olmalı.")
+            }
+        }
+    }
+
+    private func send(school: String, studentNo: String, openHome: Bool) {
+        ParentRequestAPI.submit(
+            schoolID: school,
+            parentName: parentName,
+            parentPhone: parentPhone,
+            studentName: studentName,
+            studentClass: studentClass,
+            studentNo: studentNo
+        ) { error in
+            if let error = error { return show(error) }
+            isLoading = false
+            if openHome {
+                savedSchool = school
+                savedEmail = email
+                userRole = "parent"
+                NotificationCenter.default.post(name: NSNotification.Name("ParentLoginSuccess"), object: nil)
+            } else {
+                onSubmitted?()
+                dismiss()
+            }
+        }
+    }
+
+    private func show(_ text: String) {
+        isLoading = false
+        message = text
+        showAlert = true
+    }
+}
+
+struct PendingRequestsView: View {
+    let schoolID: String
+    var onAddStudent: () -> Void
+    var onLogout: () -> Void
+
+    @State private var requests: [QueryDocumentSnapshot] = []
+    @State private var errorText = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Başvurunuz onay bekliyor")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(Color(hex: "#202124"))
+                Text("Okul yönetimi onaylayana kadar öğrenci bilgileri gösterilmez.")
+                    .font(.system(size: 14))
+                    .foregroundColor(Color(hex: "#5F6368"))
+                if !errorText.isEmpty {
+                    Text(errorText).foregroundColor(.red)
+                } else if requests.isEmpty {
+                    Text("Henüz başvuru bulunamadı.").foregroundColor(Color(hex: "#5F6368"))
+                } else {
+                    ForEach(requests, id: \.documentID) { doc in
+                        let data = doc.data()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(data["studentName"] as? String ?? "") · \(data["studentClass"] as? String ?? "") · No: \(data["studentNo"] as? String ?? "")")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text(ParentRequestAPI.statusLabel(data["status"] as? String))
+                                .foregroundColor(Color(hex: "#5F6368"))
+                            if data["status"] as? String == "rejected",
+                               let reason = data["rejectReason"] as? String, !reason.isEmpty {
+                                Text(reason).foregroundColor(Color(hex: "#D93025"))
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+                Button("Yenile", action: load)
+                Button("Başka öğrenci başvurusu", action: onAddStudent)
+                Button("Çıkış yap", action: onLogout)
+                    .foregroundColor(Color(hex: "#D93025"))
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        ParentRequestAPI.loadMine(schoolID: schoolID) { docs, error in
+            requests = docs
+            errorText = error ?? ""
+        }
+    }
+}
+
+struct ParentRequestsAdminView: View {
+    @State private var requests: [QueryDocumentSnapshot] = []
+    @State private var errorText = ""
+    @State private var rejectTarget: QueryDocumentSnapshot?
+    @State private var rejectReason = ""
+    @State private var alertText = ""
+    @State private var showAlert = false
+
+    private var schoolID: String { UserDefaults.standard.string(forKey: "schoolID") ?? "" }
+
+    var body: some View {
+        List {
+            if !errorText.isEmpty {
+                Text(errorText)
+            } else if requests.isEmpty {
+                Text("Onay bekleyen başvuru yok.")
+                    .foregroundColor(.gray)
+            } else {
+                ForEach(requests, id: \.documentID) { doc in
+                    requestRow(doc)
+                }
+            }
+        }
+        .navigationTitle("Veli Başvuruları")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: load)
+        .alert("Reddet", isPresented: Binding(
+            get: { rejectTarget != nil },
+            set: { if !$0 { rejectTarget = nil } }
+        )) {
+            TextField("İsteğe bağlı gerekçe", text: $rejectReason)
+            Button("Reddet", role: .destructive) {
+                guard let target = rejectTarget else { return }
+                ParentRequestAPI.reject(request: target, reason: rejectReason) { error in
+                    if let error = error { alertText = error; showAlert = true }
+                    else { load() }
+                }
+                rejectTarget = nil
+            }
+            Button("Vazgeç", role: .cancel) { rejectTarget = nil }
+        }
+        .alert("Uyarı", isPresented: $showAlert) {
+            Button("Tamam", role: .cancel) {}
+        } message: {
+            Text(alertText)
+        }
+    }
+
+    private func requestRow(_ doc: QueryDocumentSnapshot) -> some View {
+        let data = doc.data()
+        let phone = data["parentPhone"] as? String ?? ""
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(data["parentName"] as? String ?? "").font(.headline)
+            Text(phone)
+            Text(data["parentEmail"] as? String ?? "")
+            Text("\(data["studentName"] as? String ?? "") · \(data["studentClass"] as? String ?? "") · No: \(data["studentNo"] as? String ?? "")")
+            Text(ParentRequestAPI.dateLabel(data["createdAt"])).foregroundColor(.gray)
+            HStack {
+                Button("Ara") { open("tel:\(phone.filter { $0.isNumber || $0 == "+" })") }
+                Button("WhatsApp") { openWhatsApp(phone) }
+                Button("Onayla") { approve(doc) }
+                Button("Reddet") {
+                    rejectReason = ""
+                    rejectTarget = doc
+                }
+                .foregroundColor(.red)
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func load() {
+        ParentRequestAPI.loadPending(schoolID: schoolID) { docs, error in
+            requests = docs
+            errorText = error ?? ""
+        }
+    }
+
+    private func approve(_ doc: QueryDocumentSnapshot) {
+        ParentRequestAPI.approve(schoolID: schoolID, request: doc) { error in
+            if let error = error {
+                alertText = error
+                showAlert = true
+            } else {
+                load()
+            }
+        }
+    }
+
+    private func open(_ url: String) {
+        guard let link = URL(string: url) else { return }
+        UIApplication.shared.open(link)
+    }
+
+    private func openWhatsApp(_ phone: String) {
+        var digits = phone.filter(\.isNumber)
+        if digits.hasPrefix("0") { digits = "90" + digits.dropFirst() }
+        open("https://wa.me/\(digits)")
+    }
+}
+
+struct LinkedParentsSection: View {
+    let studentNo: String
+    @State private var parents: [QueryDocumentSnapshot] = []
+    @State private var errorText = ""
+    @State private var pendingUnlink: QueryDocumentSnapshot?
+    @State private var alertText = ""
+    @State private var showAlert = false
+
+    private var isAdmin: Bool {
+        Auth.auth().currentUser?.email?.lowercased() == "bilisim@bilisim.com"
+    }
+    private var schoolID: String { UserDefaults.standard.string(forKey: "schoolID") ?? "" }
+
+    var body: some View {
+        if isAdmin {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Bağlı veliler")
+                    .font(.system(size: 16, weight: .bold))
+                if !errorText.isEmpty {
+                    Text(errorText).foregroundColor(.red)
+                } else if parents.isEmpty {
+                    Text("Bu öğrenciye bağlı veli yok.").foregroundColor(.gray)
+                } else {
+                    ForEach(parents, id: \.documentID) { doc in
+                        let data = doc.data()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(data["parentName"] as? String ?? "")
+                            Text(data["parentPhone"] as? String ?? "")
+                            Text(data["email"] as? String ?? "")
+                            Text("Onaylayan: \(data["approvedBy"] as? String ?? "-") · \(ParentRequestAPI.dateLabel(data["approvedAt"]))")
+                                .font(.system(size: 12))
+                                .foregroundColor(.gray)
+                            Button("Kaldır") { pendingUnlink = doc }
+                                .foregroundColor(.red)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            .padding(.top, 8)
+            .onAppear(perform: load)
+            .alert("Veli kaldırılsın mı?", isPresented: Binding(
+                get: { pendingUnlink != nil },
+                set: { if !$0 { pendingUnlink = nil } }
+            )) {
+                Button("Kaldır", role: .destructive) {
+                    guard let target = pendingUnlink else { return }
+                    ParentRequestAPI.unlink(schoolID: schoolID, parentUid: target.documentID, studentNo: studentNo) { error in
+                        if let error = error { alertText = error; showAlert = true }
+                        else { load() }
+                    }
+                    pendingUnlink = nil
+                }
+                Button("Vazgeç", role: .cancel) { pendingUnlink = nil }
+            }
+            .alert("Uyarı", isPresented: $showAlert) {
+                Button("Tamam", role: .cancel) {}
+            } message: {
+                Text(alertText)
+            }
+        }
+    }
+
+    private func load() {
+        ParentRequestAPI.linkedParents(schoolID: schoolID, studentNo: studentNo) { docs, error in
+            parents = docs
+            errorText = error ?? ""
+        }
+    }
+}
+
+private struct RequestFieldStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(12)
+            .background(Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#DADCE0"), lineWidth: 1))
+            .cornerRadius(12)
+    }
+}
+
+private struct CheckboxToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .foregroundColor(Color(hex: "#66BB6A"))
+                configuration.label
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}

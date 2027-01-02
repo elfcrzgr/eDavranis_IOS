@@ -102,6 +102,11 @@ struct StudentDetailView: View {
                 .padding(.bottom, 12)
                 .background(Color.white)
                 
+                LinkedParentsSection(studentNo: student.studentNo ?? "")
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
+                    .background(Color.white)
+
                 Divider()
                 
                 // --- GEÇMİŞ İŞLEMLER LİSTESİ ---
@@ -168,12 +173,6 @@ struct StudentDetailView: View {
             }
             .navigationTitle("Öğrenci Bilgileri")
             .navigationBarTitleDisplayMode(.inline)
-            
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    InviteCodeButton(studentNo: student.studentNo ?? "")
-                }
-            }
             
             // --- SİLME ONAY ---
             if showingCustomDeleteAlert {
@@ -526,83 +525,5 @@ struct SubtleButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.85 : 1.0)
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-    }
-}
-
-
-struct InviteCodeButton: View {
-    let studentNo: String
-    @State private var message = ""
-    @State private var shareText = ""
-    @State private var showing = false
-
-    var body: some View {
-        if Auth.auth().currentUser?.email?.lowercased() == "bilisim@bilisim.com" {
-            Button(action: create) {
-                Image(systemName: "person.badge.key.fill")
-            }
-                .alert("Davet Kodu", isPresented: $showing) {
-                    if !shareText.isEmpty {
-                        Button("Kopyala") {
-                            UIPasteboard.general.string = shareText
-                        }
-                    }
-                    Button("Tamam", role: .cancel) {}
-                } message: {
-                    Text(message)
-                }
-        }
-    }
-
-    private func create() {
-        let schoolID = UserDefaults.standard.string(forKey: "schoolID") ?? ""
-        guard !schoolID.isEmpty, !studentNo.isEmpty else { return }
-        let letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-        let code = String((0..<8).map { _ in letters.randomElement()! })
-        let expires = Date().addingTimeInterval(90 * 24 * 60 * 60)
-
-        Firestore.firestore().collection("Schools").document(schoolID)
-            .collection("InviteCodes").document(code)
-            .setData(["studentNo": studentNo, "expiresAt": Timestamp(date: expires)]) { error in
-                if let error = error {
-                    shareText = ""
-                    message = "Hata: \(error.localizedDescription)"
-                } else {
-                    shareText = inviteShareText(schoolID: schoolID, inviteCode: code)
-                    UIPasteboard.general.string = shareText
-                    message = """
-                    Okul Kodu: \(schoolID)
-                    Davet Kodu: \(code)
-
-                    Veli kaydı:
-                    1. eDavranış uygulamasını açın.
-                    2. VELİ GİRİŞİ'ne dokunun.
-                    3. İlk kez giriyorum (davet kodum var) seçeneğine dokunun.
-                    4. E-posta, Şifre, Okul Kodu ve Davet Kodu alanlarını doldurun.
-                    5. HESAP OLUŞTUR'a dokunun.
-
-                    Kopyalandı. 90 gün geçerli, tek kullanımlık.
-                    """
-                }
-                showing = true
-            }
-    }
-
-    private func inviteShareText(schoolID: String, inviteCode: String) -> String {
-        """
-        eDavranış veli kaydı
-
-        Okul Kodu: \(schoolID)
-        Davet Kodu: \(inviteCode)
-
-        Kayıt için:
-        1. eDavranış uygulamasını açın.
-        2. VELİ GİRİŞİ'ne dokunun.
-        3. İlk kez giriyorum (davet kodum var) seçeneğine dokunun.
-        4. E-posta, Şifre, Okul Kodu ve Davet Kodu alanlarını doldurun.
-        5. HESAP OLUŞTUR'a dokunun.
-
-        Davet kodu 90 gün geçerlidir ve bir kez kullanılır.
-        """
     }
 }
